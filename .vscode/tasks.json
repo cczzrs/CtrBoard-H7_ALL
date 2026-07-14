@@ -1,0 +1,21 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "USB1DL",
+            "type": "shell",
+            "command": "/Applications/STMicroelectronics/STM32Cube/STM32CubeProgrammer/STM32CubeProgrammer.app/Contents/Resources/bin/STM32_Programmer_CLI",
+            "args": [
+                "-c",
+                "port=USB1",
+                "-w",
+                "${workspaceFolder}/build/Debug/CtrBoard-H7_ALL.elf",
+                "0x8000000",
+                // "-v",
+                // "-rst"
+            ],
+            "group": "none",
+            "problemMatcher": []
+        }
+    ]
+}
