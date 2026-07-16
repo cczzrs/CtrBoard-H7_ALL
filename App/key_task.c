@@ -6,15 +6,10 @@
 #include "bsp_buzzer.h"
 #include "ws2812.h"
 
-float vbus = 0;
-static volatile uint16_t adc_val[2];
-
 void KeyTask_Entry(void const * argument)
 {
     /* USER CODE BEGIN KeyTask_Entry */
     BSP_Buzzer_Init();
-    HAL_ADCEx_Calibration_Start(&hadc1, ADC_CALIB_OFFSET, ADC_SINGLE_ENDED);
-    HAL_ADC_Start_DMA(&hadc1, (uint32_t *)adc_val,2);
     WS2812_Ctrl(0, 10, 0);
     /* Infinite loop */
     for(;;)
@@ -23,7 +18,6 @@ void KeyTask_Entry(void const * argument)
         {
             BSP_Buzzer_Toggle();
         }
-        vbus = (adc_val[0]*3.3f/65535)*11.0f;
         osDelay(10);
     }
     /* USER CODE END KeyTask_Entry */

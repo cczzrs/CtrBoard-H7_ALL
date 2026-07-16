@@ -1,3 +1,5 @@
-build
+build/Debug
 mx.scratch
+.DS_Store
 !.settings
+// cmake,drivers,.mxproject,CtraBoard-H7_ALL.ioc,startup_stm32h723xx.s,Middlewares,USB_DEVICE,

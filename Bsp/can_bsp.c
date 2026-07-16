@@ -121,16 +121,50 @@ void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef *hfdcan, uint32_t RxFifo0ITs)
 * @details:    	供用户调用的接收弱函数
 ************************************************************************
 **/
+#include "motor.h"
+
+extern motorOBJ motorOBJ_1;
+extern motorOBJ motorOBJ_2;
+extern motorOBJ motorOBJ_3;
+extern motorOBJ motorOBJ_4;
+extern motorOBJ motorOBJ_5;
+extern motorOBJ motorOBJ_6;
+extern motorOBJ motorOBJ_7;
+
 uint8_t rx_data1[8] = {0};
 void fdcan1_rx_callback(void)
 {
-	fdcanx_receive(&hfdcan1, rx_data1);
+	if (fdcanx_receive(&hfdcan1, rx_data1) > 0)
+	{
+		uint8_t motor_id = rx_data1[0] & 0x0F;
+		if (motor_id == 1) {
+			MOTOR_FeedbackParse(&motorOBJ_1, rx_data1);
+		} else if (motor_id == 2) {
+			MOTOR_FeedbackParse(&motorOBJ_2, rx_data1);
+		} else if (motor_id == 3) {
+			MOTOR_FeedbackParse(&motorOBJ_3, rx_data1);
+		} else if (motor_id == 4) {
+			MOTOR_FeedbackParse(&motorOBJ_4, rx_data1);
+		}
+	}
 }
+
 uint8_t rx_data2[8] = {0};
 void fdcan2_rx_callback(void)
 {
-	fdcanx_receive(&hfdcan2, rx_data2);
+	if (fdcanx_receive(&hfdcan2, rx_data2) > 0)
+	{
+		uint8_t motor_id = rx_data2[0] & 0x0F;
+		if (motor_id == 5) {
+			MOTOR_FeedbackParse(&motorOBJ_5, rx_data2);
+		} else if (motor_id == 6) {
+			MOTOR_FeedbackParse(&motorOBJ_6, rx_data2);
+		} else if (motor_id == 7) {
+			MOTOR_FeedbackParse(&motorOBJ_7, rx_data2);
+		}
+	}
 }
+
 uint8_t rx_data3[8] = {0};
 void fdcan3_rx_callback(void)
 {

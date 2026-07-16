@@ -1,0 +1,229 @@
+/* USER CODE BEGIN Header */
+/**
+  ******************************************************************************
+  * @file    motor.h
+  * @brief   
+  ******************************************************************************
+  * @attention 
+  * 电机 对象类
+  ******************************************************************************
+  ****************************** 寄存器列表及范围 ******************************
+  地址(HEX) 地址(DEC)      变量         描述           读写     范围类型
+  0x00      0   float     UV_Value    低压保护值      RW      (10.0,fmax]    float
+  0x01      1   float     KT_Value    扭矩系数        RW      [0.0,fmax]     float
+  0x02      2   float     OT_Value    过温保护值      RW      [80.0,200)     float
+  0x03      3   float     OC_Value    过流保护值      RW      (0.0,1.0)      float
+  0x04      4   float     ACC         加速度         RW      (0.0,fmax)     float [在非 MIT 模式下使用]
+  0x05      5   float     DEC         减速度         RW      [-fmax,0.0)    float [在非 MIT 模式下使用]
+  0x06      6   float     MAX_SPD     最大速度       RW      (0.0,fmax]     float
+  0x07      7   uint32    MST_ID      反馈    ID     RW         [0,0x7FF]   uint32
+  0x08      8   uint32    ESC_ID      接收    ID     RW         [0,0x7FF]   uint32
+  0x09      9   uint32    TIMEOUT     超时警报时间    RW      [0,2^32-1]     uint32
+  0x0A      10  uint32    CTRL_MODE   控制模式       RW      [0,7]  uint32
+  0x0B      11  float     Damp        电机粘滞系数    RO      /      float
+  0x0C      12  float     Inertia     电机转动惯量    RO      /      float
+  0x0D      13  uint32    hw_ver      保留           RO      /      uint32
+  0x0E      14  uint32    sw_ver      软件版本号      RO      /      uint32
+  0x0F      15  uint32    SN          SN码           RO /   uint32
+  0x10      16  uint32    NPP         电机极对数      RO      /      uint32
+  0x11      17  float     Rs          电机相电阻      RO      /      float
+  0x12      18  float     Ls          电机相电感      RO      /      float
+  0x13      19  float     Flux        电机磁链值      RO      /      float
+  0x14      20  float     Gr  齿轮减速比      RO      /      float
+  0x15      21  float     PMAX        位置映射范围    RW      (0.0,fmax]     float
+  0x16      22  float     VMAX        速度映射范围    RW      (0.0,fmax]     float
+  0x17      23  float     TMAX        扭矩映射范围    RW      (0.0,fmax]     float
+  0x18      24  float     I_BW        电流环控制带宽  RW      [100.0,1.0e4]  float
+  0x19      25  float     KP_ASR      速度环  Kp      RW     [0.0,fmax]  float
+  0x1A      26  float     KI_ASR      速度环  Ki      RW    [0.0,fmax]  float
+  0x1B      27  float     KP_APR      位置环  Kp      RW    [0.0,fmax]  float
+  0x1C      28  float     KI_APR      位置环  Ki      RW    [0.0,fmax]  float
+  0x1D      29  float     OV_Value    过压保护值      RW      TBD    float
+  0x1E      30  float     GREF        齿轮力矩效率    RW      (0.0,1.0]      float
+  0x1F      31  float     Deta        速度环阻尼系数  RW      [1.0,30.0]     float
+  0x20      32  float     V_BW        速度环滤波带宽     RW  (0.0,500.0) float
+  0x21      33  float     IQ_c1       电流环增强系数     RW  [100.0, 1.0e4] float
+  0x22      34  float     VL_c1       速度环增强系数     RW  (0.0,1.0e4] float
+  0x23      35  uint32    can_br      CAN    波特率代码  RW [0,4] uint32
+  0x24      36  uint32    sub_ver     软件子版本号   RO  / uint32
+  0x25      37  uint32    Boot_ver    Boot   版本号  RO / uint32
+  0x36      54  float     x_off       输出轴角度偏移     RO  / float
+  0x37      55  float     dir         方向   RO  / float
+  0x38      56  float     m_off       电机侧角度偏移     RO  / float
+  0x3B      59  float     IBase       相电流基准峰值     RO  / float
+  0x3C      60  float     VBus        电源电压   RO  / float
+  0x3D      61  float     TMOS        MOS    温度    RO / float
+  0x3E      62  float     T_CEL       电机线圈温度   RO  / float
+  0x3F      63  float     I_U_OFF     U  相电流偏置  RO / float
+  0x40      64  float     I_V_OFF     V  相电流偏置  RO / float
+  0x41      65  float     I_W_OFF     W  相电流偏置  RO / float
+  0x46      70  uint32    isen       .app_ver    电机侧  app 版本 RO / uint32
+  0x47      71  uint32    isen       .boot_ver   电机侧  boot 版本 RO / uint32
+  0x48      72  uint32    osen       .app_ver    输出轴  app 版本 RO / uint32
+  0x49      73  uint32    osen       .boot_ver   输出轴  boot 版本 RO / uint32
+  0x50      80  float     p_m         电机当前位置   RO  / float
+  0x51      81  float     xout        输出轴位置     RO  / float
+  0x52      82  uint32    Xin_raw_d   电机侧原始值   RO  / uint32
+  0x53      83  uint32    Xout_raw_d  输出轴原始值   RO  / uint32
+
+
+
+  */
+/* USER CODE END Header */
+/* Define to prevent recursive inclusion -------------------------------------*/
+#ifndef __MOTOR_H__
+#define __MOTOR_H__
+
+/* Includes ------------------------------------------------------------------*/
+// #include "main.h"
+
+/* USER CODE BEGIN Includes */
+#include <stdint.h>
+#include <stdbool.h>
+typedef uint32_t uint32;
+/* USER CODE END Includes */
+
+/* USER CODE BEGIN Private defines */
+/**
+ * @brief 电机对象结构体
+ */
+typedef struct motorOBJ 
+{
+    /** *********************** 电机寄存器数据
+        CAN_ID：驱动器 ID 号，CAN 命令使用，16 进制，建议设置成小于16，以免与报错类型冲突；
+        Master ID：驱动器反馈信息使用的帧 ID 号，16 进制；
+        CAN Timeout：CAN 通讯超时时间设置，整数 32 位，表示多少个计数周期后仍未检测到CAN 命令，进行电机保护，一个计数周期为 50us，只在电机使能时生效；
+    */
+    // 0x07      7   uint32    MST_ID      反馈ID     RW         [0,0x7FF]   uint32
+    uint32 MST_ID; // 反馈ID 默认0x00
+    // 0x08      8   uint32    ESC_ID      接收ID     RW         [0,0x7FF]   uint32
+    uint32 ESC_ID; // 接收ID (电机ID)
+    // 0x09      9   uint32    TIMEOUT     超时警报时间    RW      [0,2^32-1]     uint32
+    uint32 TIMEOUT; // 超时警报时间 不开启 0x00
+    // 0x0A      10  uint32    CTRL_MODE   控制模式       RW      [0,7]  uint32
+    uint32 CTRL_MODE; // MIT 控制模式
+    // 0x3C      60  float     VBus        电源电压   RO  / float
+    float VBus;
+    // 0x51      81  float     xout        输出轴位置     RO  / float
+    float xout;
+    // 0x53      83  uint32    Xout_raw_d  输出轴原始值   RO  / uint32
+    uint32 Xout_raw_d;
+
+/** 
+    反馈报文     MST_ID 
+    11 98 D3 7F F7 FF 22 21 // 反馈数据
+
+    D0[7:4]     ERR 
+    D0[3:0]     ID 
+    D1          POS[15:8] 
+    D2          POS[7:0] 
+    D3          VEL[11:4]
+    D4[7:4]     VEL[3:0] 
+    D4[3:0]     T[11:8] 
+    D5          T[7:0] 
+    D6          T_MOS 
+    D7          T_Rotor
+
+    ID 表示控制器的ID，取CAN_ID的低8位
+    ERR表示状态，对应状态类型为：
+                            0——失能；1——使能；2——电机侧未识别；
+                            3——输出轴未识别；5——读取编码器错误；
+                            7——读取编码器错误；8——超压；9——欠压；
+                            A——过电流；B——MOS过温；E——过载；
+                            C——电机线圈过温；D——通讯丢失；
+    POS 表示电机的位置信息，单位rad
+    VEL表示电机的速度信息，单位rad/s
+    T 表示电机的扭矩信息，单位N-m
+    T_MOS表示驱动上MOS的平均温度，单位℃
+    T_Rotor 表示电机内部线圈的平均温度，单位℃
+    位置、速度和扭矩采用线性映射的关系将浮点型数据转换成有符号的定点数据，
+    其中位置采用16位数据，速度和扭矩均使用12位。
+    
+  */
+    /** 电机状态
+        0——失能；1——使能；2——电机侧未识别；
+        3——输出轴未识别；5——读取编码器错误；
+        7——读取编码器错误；8——超压；9——欠压；
+        A——过电流；B——MOS过温；E——过载；
+        C——电机线圈过温；D——通讯丢失；
+    */
+    uint8_t _state; // 电机状态
+    uint8_t _id;    // 电机ID 接收ID ESC_ID
+    float _pos;  // 电机位置 单位rad
+    float _vel;  // 电机速度 单位rad/s
+    float _tor;  // 电机扭矩 单位N-m
+    float _temp_mos;  // 电机MOS温度 单位℃
+    float _temp_rotor;  // 电机线圈温度 单位℃
+
+    /** *********************** 电机运行参数
+        MIT 模式 （ 5个参数 ）
+          位置： MIN +-12.5  rad
+          速度： MIN +-30    rad/s
+          KP：  MIN 0-500    N/r
+          KD：  MIN 0-5      N*s/r
+          转矩： MIN +-28    N*m
+        控制报文     ID 
+        CAN数据帧 
+        FF FF FF FF FF FF FF FC // 使能数据
+        FF FF FF FF FF FF FF FD // 失能数据
+        7F FF 7F FO 00 00 07 FF // 全0数据
+        7F FF 7F FO 00 00 08 24 // 电流0.5数据
+
+        DO          POS[15:8]
+        D1          POS[7:0]
+        D2          SPED[11:4]
+        D3[7:4]     SPED[3:0] 
+        D3[3:0]     KP[11:8] 
+        D4          KP[7:0] 
+        D5          KD[11:4] 
+        D6[7:4]     KD[3:0] 
+        D6[3:0]     I[11:8] 
+        D7          I[7:0]
+        
+    */
+    float POS;  // 位置： MIN +-12.5  rad
+    float SPED; // 速度： MIN +-30    rad/s
+    float KP;   // KP：  MIN 0-500    N/r
+    float KD;   // KD：  MIN 0-5      N*s/r
+    float I;    // 转矩： MIN +-28    N*m
+    
+
+}motorOBJ;
+
+
+/**
+    电机初始化参数 匹配 电机ID ESC_ID 
+*/
+void MOTOR_Init(motorOBJ *m, uint32 ESC_ID);
+
+/** 
+    生成控制报文 CAN数据帧 
+    MIT模式 （ 5个参数 ） 
+      位置： MIN +-12.5  rad
+      速度： MIN +-30    rad/s
+      KP：  MIN 0-500    N/r
+      KD：  MIN 0-5      N*s/r
+      转矩： MIN +-28    N*m
+ */
+void MOTOR_GetControlFrame(motorOBJ *m, uint8_t *tx_data);
+void MOTOR_GenerateControlFrame(float POS, float SPED, float KP, float KD, float I, uint8_t *tx_data);
+
+/**
+    解析反馈报文 CAN数据帧
+ */
+void MOTOR_FeedbackParse(motorOBJ *m, uint8_t *rx_data);
+
+/**
+    获取使能报文
+ */
+void MOTOR_GetEnableFrame(uint8_t *tx_data);
+
+/**
+    获取失能报文
+ */
+void MOTOR_GetDisableFrame(uint8_t *tx_data);
+
+/* USER CODE END Private defines */
+
+#endif /* __MOTOR_H__ */
+

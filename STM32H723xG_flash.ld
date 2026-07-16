@@ -225,6 +225,28 @@ SECTIONS
     __bss_end__ = _ebss;
       PROVIDE( __bss_end = .);
   } >DTCMRAM
+
+  .ram_d1 (NOLOAD) : ALIGN(4)
+  {
+    *(.ram_d1)
+    *(.ram_d1*)
+    . = ALIGN(4);
+  } >RAM_D1
+
+  .ram_d2 (NOLOAD) : ALIGN(4)
+  {
+    *(.ram_d2)
+    *(.ram_d2*)
+    . = ALIGN(4);
+  } >RAM_D2
+
+  .ram_d3 (NOLOAD) : ALIGN(4)
+  {
+    *(.ram_d3)
+    *(.ram_d3*)
+    . = ALIGN(4);
+  } >RAM_D3
+
   PROVIDE( __non_tls_bss_start = ADDR(.bss) );
 
   PROVIDE( __bss_start = __tbss_start );

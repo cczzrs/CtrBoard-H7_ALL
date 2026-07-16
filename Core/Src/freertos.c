@@ -154,8 +154,8 @@ void MX_FREERTOS_Init(void) {
   LcdTaskHandle = osThreadCreate(osThread(LcdTask), NULL);
   
   /* definition and creation of ImuTask */
-  osThreadStaticDef(ImuTask, ImuTask_Entry, osPriorityHigh, 0, 1024, ImuTaskBuffer, &ImuTaskControlBlock);
-  ImuTaskHandle = osThreadCreate(osThread(ImuTask), NULL);
+  // osThreadStaticDef(ImuTask, ImuTask_Entry, osPriorityHigh, 0, 1024, ImuTaskBuffer, &ImuTaskControlBlock);
+  // ImuTaskHandle = osThreadCreate(osThread(ImuTask), NULL);
 
   /* definition and creation of FunTest */
   // osThreadStaticDef(FunTest, FunTest_Entry, osPriorityBelowNormal, 0, 128, FunTestBuffer, &FunTestControlBlock);
@@ -165,8 +165,8 @@ void MX_FREERTOS_Init(void) {
   /* add threads, ... */
   
   /* definition and creation of FdcanTask */
-  osThreadStaticDef(FdcanTask, FdcanTask_Entry, osPriorityHigh, 0, 256, FdcanTaskBuffer, &FdcanTaskControlBlock);
-  FdcanTaskHandle = osThreadCreate(osThread(FdcanTask), NULL);
+  // osThreadStaticDef(FdcanTask, FdcanTask_Entry, osPriorityHigh, 0, 256, FdcanTaskBuffer, &FdcanTaskControlBlock);
+  // FdcanTaskHandle = osThreadCreate(osThread(FdcanTask), NULL);
   
   /* definition and creation of ZuihouTask */
   osThreadStaticDef(ZuihouTask, ZuihouTask_Entry, osPriorityIdle, 0, 256, ZuihouTaskBuffer, &ZuihouTaskControlBlock);
@@ -186,7 +186,7 @@ void MX_FREERTOS_Init(void) {
 void StartDefaultTask(void const * argument)
 {
   /* init code for USB_DEVICE */
-  MX_USB_DEVICE_Init();
+  // MX_USB_DEVICE_Init(); // Fu*k BUG  // ???
   /* USER CODE BEGIN StartDefaultTask */
   /* Infinite loop */
   for(;;)
@@ -281,7 +281,6 @@ __weak void FunTest_Entry(void const * argument)
 __weak void FdcanTask_Entry(void const * argument)
 {
   /* USER CODE BEGIN FdcanTask_Entry */
-    WS2812_Ctrl(10, 10, 10);
   /* Infinite loop */
   for(;;)
   {
@@ -300,7 +299,6 @@ __weak void FdcanTask_Entry(void const * argument)
 __weak void ZuihouTask_Entry(void const * argument)
 {
   /* USER CODE BEGIN ZuihouTask_Entry */
-    WS2812_Ctrl(10, 10, 10);
   /* Infinite loop */
   for(;;)
   {

@@ -46,6 +46,7 @@ target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user sources here
     ${CMAKE_CURRENT_SOURCE_DIR}/Bsp/lcd.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Bsp/lcd_action.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Bsp/ws2812.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Bsp/BMI088driver.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Bsp/BMI088Middleware.c
@@ -61,6 +62,8 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Algorithm/MahonyAHRS.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Algorithm/user_lib.c
     ${CMAKE_CURRENT_SOURCE_DIR}/vofa+/vofa.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/motor.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/adc.c
 )
 
 # Add include paths
