@@ -14,6 +14,79 @@ motorOBJ motorOBJ_5;
 motorOBJ motorOBJ_6;
 motorOBJ motorOBJ_7;
 
+static volatile uint8_t enable_request_mask;
+static volatile uint8_t disable_request_mask;
+
+void FdcanTask_RequestMotorState(uint8_t motor_id, uint8_t enable)
+{
+    if (motor_id < 1U || motor_id > 7U) return;
+    uint8_t bit = (uint8_t)(1U << (motor_id - 1U));
+    uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    if (enable) {
+        enable_request_mask |= bit;
+        disable_request_mask &= (uint8_t)~bit;
+    } else {
+        disable_request_mask |= bit;
+        enable_request_mask &= (uint8_t)~bit;
+    }
+    if (!primask) __enable_irq();
+}
+
+void FdcanTask_RequestAllMotorState(uint8_t enable)
+{
+    uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    if (enable) {
+        enable_request_mask = 0x7FU;
+        disable_request_mask = 0U;
+    } else {
+        disable_request_mask = 0x7FU;
+        enable_request_mask = 0U;
+    }
+    if (!primask) __enable_irq();
+}
+
+static motorOBJ *motor_by_id(uint8_t id)
+{
+    switch (id) {
+        case 1U: return &motorOBJ_1; case 2U: return &motorOBJ_2;
+        case 3U: return &motorOBJ_3; case 4U: return &motorOBJ_4;
+        case 5U: return &motorOBJ_5; case 6U: return &motorOBJ_6;
+        default: return &motorOBJ_7;
+    }
+}
+
+static FDCAN_HandleTypeDef *can_by_id(uint8_t id)
+{
+    return id <= 4U ? &hfdcan1 : &hfdcan2;
+}
+
+static void process_motor_state_requests(void)
+{
+    uint8_t enable_mask;
+    uint8_t disable_mask;
+    uint8_t frame[8];
+    uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    enable_mask = enable_request_mask;
+    disable_mask = disable_request_mask;
+    enable_request_mask = 0U;
+    disable_request_mask = 0U;
+    if (!primask) __enable_irq();
+
+    for (uint8_t id = 1U; id <= 7U; ++id) {
+        uint8_t bit = (uint8_t)(1U << (id - 1U));
+        if (enable_mask & bit) {
+            MOTOR_GetEnableFrame(frame);
+            (void)fdcanx_send_data(can_by_id(id), motor_by_id(id)->ESC_ID, frame, 8U);
+        } else if (disable_mask & bit) {
+            MOTOR_GetDisableFrame(frame);
+            (void)fdcanx_send_data(can_by_id(id), motor_by_id(id)->ESC_ID, frame, 8U);
+        }
+    }
+}
+
 /* USER CODE END 0 */
 
 /* USER CODE BEGIN Header_FdcanTask_Entry */
@@ -27,6 +100,7 @@ motorOBJ motorOBJ_7;
 void FdcanTask_Entry(void const * argument)
 {
     /* USER CODE BEGIN FdcanTask_Entry */
+    (void)argument;
     can_bsp_init(); // Fdcan初始化
     
     // 1. 电机数据结构初始化
@@ -74,6 +148,8 @@ void FdcanTask_Entry(void const * argument)
     /* Infinite loop */
     for(;;)
     {
+        process_motor_state_requests();
+
         // 绿灯指示运行中
         WS2812_Ctrl(0, 10, 0);
 
@@ -118,5 +194,3 @@ void FdcanTask_Entry(void const * argument)
     }
     /* USER CODE END FdcanTask_Entry */
 }
-
-

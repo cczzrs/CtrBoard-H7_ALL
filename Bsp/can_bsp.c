@@ -147,8 +147,9 @@ void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef *hfdcan, uint32_t RxFifo0ITs)
 uint8_t rx_data1[8] = {0};
 void fdcan1_rx_callback(void)
 {
-	if (fdcanx_receive(&hfdcan1, rx_data1) > 0)
+	while (HAL_FDCAN_GetRxFifoFillLevel(&hfdcan1, FDCAN_RX_FIFO0) > 0U)
 	{
+		if (fdcanx_receive(&hfdcan1, rx_data1) != 8U) continue;
 		uint8_t motor_id = rx_data1[0] & 0x0F;
 		if (motor_id == 1) {
 			MOTOR_FeedbackParse(&motorOBJ_1, rx_data1);
@@ -169,8 +170,9 @@ void fdcan1_rx_callback(void)
 uint8_t rx_data2[8] = {0};
 void fdcan2_rx_callback(void)
 {
-	if (fdcanx_receive(&hfdcan2, rx_data2) > 0)
+	while (HAL_FDCAN_GetRxFifoFillLevel(&hfdcan2, FDCAN_RX_FIFO0) > 0U)
 	{
+		if (fdcanx_receive(&hfdcan2, rx_data2) != 8U) continue;
 		uint8_t motor_id = rx_data2[0] & 0x0F;
 		if (motor_id == 5) {
 			MOTOR_FeedbackParse(&motorOBJ_5, rx_data2);
@@ -188,5 +190,7 @@ void fdcan2_rx_callback(void)
 uint8_t rx_data3[8] = {0};
 void fdcan3_rx_callback(void)
 {
-	fdcanx_receive(&hfdcan3, rx_data3);
+	while (HAL_FDCAN_GetRxFifoFillLevel(&hfdcan3, FDCAN_RX_FIFO0) > 0U) {
+		(void)fdcanx_receive(&hfdcan3, rx_data3);
+	}
 }

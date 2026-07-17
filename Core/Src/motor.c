@@ -12,6 +12,7 @@
 
 /* Includes ------------------------------------------------------------------*/
 #include "motor.h"
+#include "main.h"
 #include <string.h>
 
 /* USER CODE BEGIN 0 */
@@ -170,28 +171,26 @@ void MOTOR_RecordRx(motorOBJ *m, const uint8_t *rx_data, uint32_t tick) {
 
 void MOTOR_GetSnapshot(const motorOBJ *m, motorSnapshot *snapshot) {
     if (m == NULL || snapshot == NULL) return;
-    for (uint8_t attempt = 0U; attempt < 3U; ++attempt) {
-        uint32_t before = m->telemetry_sequence;
-        if (before & 1U) continue;
-        snapshot->state = m->_state;
-        snapshot->pos = m->_pos;
-        snapshot->vel = m->_vel;
-        snapshot->tor = m->_tor;
-        snapshot->temp_mos = m->_temp_mos;
-        snapshot->temp_rotor = m->_temp_rotor;
-        snapshot->target_pos = m->POS;
-        snapshot->target_sped = m->SPED;
-        snapshot->kp = m->KP;
-        snapshot->kd = m->KD;
-        snapshot->current = m->I;
-        snapshot->last_feedback_tick = m->last_feedback_tick;
-        snapshot->last_tx_tick = m->last_tx_tick;
-        memcpy(snapshot->last_rx_frame, m->last_rx_frame, sizeof(snapshot->last_rx_frame));
-        memcpy(snapshot->last_tx_frame, m->last_tx_frame, sizeof(snapshot->last_tx_frame));
-        snapshot->last_rx_valid = m->last_rx_valid;
-        snapshot->last_tx_valid = m->last_tx_valid;
-        if (before == m->telemetry_sequence) return;
-    }
+    uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    snapshot->state = m->_state;
+    snapshot->pos = m->_pos;
+    snapshot->vel = m->_vel;
+    snapshot->tor = m->_tor;
+    snapshot->temp_mos = m->_temp_mos;
+    snapshot->temp_rotor = m->_temp_rotor;
+    snapshot->target_pos = m->POS;
+    snapshot->target_sped = m->SPED;
+    snapshot->kp = m->KP;
+    snapshot->kd = m->KD;
+    snapshot->current = m->I;
+    snapshot->last_feedback_tick = m->last_feedback_tick;
+    snapshot->last_tx_tick = m->last_tx_tick;
+    memcpy(snapshot->last_rx_frame, m->last_rx_frame, sizeof(snapshot->last_rx_frame));
+    memcpy(snapshot->last_tx_frame, m->last_tx_frame, sizeof(snapshot->last_tx_frame));
+    snapshot->last_rx_valid = m->last_rx_valid;
+    snapshot->last_tx_valid = m->last_tx_valid;
+    if (!primask) __enable_irq();
 }
 
 void MOTOR_ResetTargets(motorOBJ *m) {
