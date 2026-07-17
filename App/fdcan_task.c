@@ -62,15 +62,14 @@ void FdcanTask_Entry(void const * argument)
     fdcanx_send_data(&hfdcan2, motorOBJ_7.ESC_ID, enable_cmd, 8);
     osDelay(500);
 
-    // 设置默认安全的 MIT 控制参数 (例如：纯力矩/电流控制模式，或阻尼模式)
-    // 初始位置设为0，KP和KD设为0，相当于零力矩模式（可以用手轻松转动电机，并读取反馈位置）
-    motorOBJ_1.POS = 0.0f; motorOBJ_1.SPED = 0.0f; motorOBJ_1.KP = 0.0f; motorOBJ_1.KD = 1.0f; motorOBJ_1.I = 0.0f;
-    motorOBJ_2.POS = 0.0f; motorOBJ_2.SPED = 0.0f; motorOBJ_2.KP = 0.0f; motorOBJ_2.KD = 1.0f; motorOBJ_2.I = 0.0f;
-    motorOBJ_3.POS = 0.0f; motorOBJ_3.SPED = 0.0f; motorOBJ_3.KP = 0.0f; motorOBJ_3.KD = 1.0f; motorOBJ_3.I = 0.0f;
-    motorOBJ_4.POS = 0.0f; motorOBJ_4.SPED = 0.0f; motorOBJ_4.KP = 0.0f; motorOBJ_4.KD = 1.0f; motorOBJ_4.I = 0.0f;
-    motorOBJ_5.POS = 0.0f; motorOBJ_5.SPED = 0.0f; motorOBJ_5.KP = 0.0f; motorOBJ_5.KD = 1.0f; motorOBJ_5.I = 0.0f;
-    motorOBJ_6.POS = 0.0f; motorOBJ_6.SPED = 0.0f; motorOBJ_6.KP = 0.0f; motorOBJ_6.KD = 1.0f; motorOBJ_6.I = 0.0f;
-    motorOBJ_7.POS = 0.0f; motorOBJ_7.SPED = 0.0f; motorOBJ_7.KP = 0.0f; motorOBJ_7.KD = 1.0f; motorOBJ_7.I = 0.0f;
+    // UI reset preset: all MIT targets start at zero.
+    MOTOR_ResetTargets(&motorOBJ_1);
+    MOTOR_ResetTargets(&motorOBJ_2);
+    MOTOR_ResetTargets(&motorOBJ_3);
+    MOTOR_ResetTargets(&motorOBJ_4);
+    MOTOR_ResetTargets(&motorOBJ_5);
+    MOTOR_ResetTargets(&motorOBJ_6);
+    MOTOR_ResetTargets(&motorOBJ_7);
 
     /* Infinite loop */
     for(;;)
@@ -119,6 +118,5 @@ void FdcanTask_Entry(void const * argument)
     }
     /* USER CODE END FdcanTask_Entry */
 }
-
 
 

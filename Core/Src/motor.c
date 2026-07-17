@@ -92,6 +92,7 @@ void MOTOR_Init(motorOBJ *m, uint32 ESC_ID) {
         memset(m->last_tx_frame, 0, sizeof(m->last_tx_frame));
         m->last_rx_valid = 0U;
         m->last_tx_valid = 0U;
+        m->telemetry_sequence = 0U;
     }
 }
 
@@ -131,6 +132,8 @@ void MOTOR_GetControlFrame(motorOBJ *m, uint8_t *tx_data) {
 void MOTOR_FeedbackParse(motorOBJ *m, uint8_t *rx_data) {
     if (m == NULL || rx_data == NULL) return;
 
+    ++m->telemetry_sequence;
+
     m->_state = rx_data[0] >> 4;
     m->_id = rx_data[0] & 0x0F;
 
@@ -144,41 +147,51 @@ void MOTOR_FeedbackParse(motorOBJ *m, uint8_t *rx_data) {
 
     m->_temp_mos = (float)rx_data[6];
     m->_temp_rotor = (float)rx_data[7];
+    ++m->telemetry_sequence;
 }
 
 void MOTOR_RecordTx(motorOBJ *m, const uint8_t *tx_data, uint32_t tick) {
     if (m == NULL || tx_data == NULL) return;
+    ++m->telemetry_sequence;
     memcpy(m->last_tx_frame, tx_data, sizeof(m->last_tx_frame));
     m->last_tx_tick = tick;
     m->last_tx_valid = 1U;
+    ++m->telemetry_sequence;
 }
 
 void MOTOR_RecordRx(motorOBJ *m, const uint8_t *rx_data, uint32_t tick) {
     if (m == NULL || rx_data == NULL) return;
+    ++m->telemetry_sequence;
     memcpy(m->last_rx_frame, rx_data, sizeof(m->last_rx_frame));
     m->last_feedback_tick = tick;
     m->last_rx_valid = 1U;
+    ++m->telemetry_sequence;
 }
 
 void MOTOR_GetSnapshot(const motorOBJ *m, motorSnapshot *snapshot) {
     if (m == NULL || snapshot == NULL) return;
-    snapshot->state = m->_state;
-    snapshot->pos = m->_pos;
-    snapshot->vel = m->_vel;
-    snapshot->tor = m->_tor;
-    snapshot->temp_mos = m->_temp_mos;
-    snapshot->temp_rotor = m->_temp_rotor;
-    snapshot->target_pos = m->POS;
-    snapshot->target_sped = m->SPED;
-    snapshot->kp = m->KP;
-    snapshot->kd = m->KD;
-    snapshot->current = m->I;
-    snapshot->last_feedback_tick = m->last_feedback_tick;
-    snapshot->last_tx_tick = m->last_tx_tick;
-    memcpy(snapshot->last_rx_frame, m->last_rx_frame, sizeof(snapshot->last_rx_frame));
-    memcpy(snapshot->last_tx_frame, m->last_tx_frame, sizeof(snapshot->last_tx_frame));
-    snapshot->last_rx_valid = m->last_rx_valid;
-    snapshot->last_tx_valid = m->last_tx_valid;
+    for (uint8_t attempt = 0U; attempt < 3U; ++attempt) {
+        uint32_t before = m->telemetry_sequence;
+        if (before & 1U) continue;
+        snapshot->state = m->_state;
+        snapshot->pos = m->_pos;
+        snapshot->vel = m->_vel;
+        snapshot->tor = m->_tor;
+        snapshot->temp_mos = m->_temp_mos;
+        snapshot->temp_rotor = m->_temp_rotor;
+        snapshot->target_pos = m->POS;
+        snapshot->target_sped = m->SPED;
+        snapshot->kp = m->KP;
+        snapshot->kd = m->KD;
+        snapshot->current = m->I;
+        snapshot->last_feedback_tick = m->last_feedback_tick;
+        snapshot->last_tx_tick = m->last_tx_tick;
+        memcpy(snapshot->last_rx_frame, m->last_rx_frame, sizeof(snapshot->last_rx_frame));
+        memcpy(snapshot->last_tx_frame, m->last_tx_frame, sizeof(snapshot->last_tx_frame));
+        snapshot->last_rx_valid = m->last_rx_valid;
+        snapshot->last_tx_valid = m->last_tx_valid;
+        if (before == m->telemetry_sequence) return;
+    }
 }
 
 void MOTOR_ResetTargets(motorOBJ *m) {

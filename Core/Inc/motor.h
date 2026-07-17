@@ -194,6 +194,7 @@ typedef struct motorOBJ
     uint8_t last_tx_frame[8];
     volatile uint8_t last_rx_valid;
     volatile uint8_t last_tx_valid;
+    volatile uint32_t telemetry_sequence;
     
 
 }motorOBJ;

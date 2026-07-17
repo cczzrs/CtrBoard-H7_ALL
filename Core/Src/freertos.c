@@ -165,8 +165,8 @@ void MX_FREERTOS_Init(void) {
   /* add threads, ... */
   
   /* definition and creation of FdcanTask */
-  // osThreadStaticDef(FdcanTask, FdcanTask_Entry, osPriorityHigh, 0, 256, FdcanTaskBuffer, &FdcanTaskControlBlock);
-  // FdcanTaskHandle = osThreadCreate(osThread(FdcanTask), NULL);
+  osThreadStaticDef(FdcanTask, FdcanTask_Entry, osPriorityHigh, 0, 256, FdcanTaskBuffer, &FdcanTaskControlBlock);
+  FdcanTaskHandle = osThreadCreate(osThread(FdcanTask), NULL);
   
   /* definition and creation of ZuihouTask */
   osThreadStaticDef(ZuihouTask, ZuihouTask_Entry, osPriorityIdle, 0, 256, ZuihouTaskBuffer, &ZuihouTaskControlBlock);
