@@ -1,4 +1,13 @@
 #include "can_bsp.h"
+#include "motor.h"
+
+extern motorOBJ motorOBJ_1;
+extern motorOBJ motorOBJ_2;
+extern motorOBJ motorOBJ_3;
+extern motorOBJ motorOBJ_4;
+extern motorOBJ motorOBJ_5;
+extern motorOBJ motorOBJ_6;
+extern motorOBJ motorOBJ_7;
 /**
 ************************************************************************
 * @brief:      	can_bsp_init(void)
@@ -34,12 +43,16 @@ void can_filter_init(void)
 	fdcan_filter.FilterType = FDCAN_FILTER_RANGE;                  //滤波器类型
 	fdcan_filter.FilterConfig = FDCAN_FILTER_TO_RXFIFO0;           //过滤器0关联到FIFO0  
 	fdcan_filter.FilterID1 = 0x0000;                               //32位ID
-	fdcan_filter.FilterID2 = 0x0000;                               //如果FDCAN配置为传统模式的话，这里是32位掩码
-	if(HAL_FDCAN_ConfigFilter(&hfdcan1,&fdcan_filter)!=HAL_OK) 		 //滤波器初始化
+	fdcan_filter.FilterID2 = 0x07FF;                               // receive all standard IDs
+	if(HAL_FDCAN_ConfigFilter(&hfdcan1,&fdcan_filter)!=HAL_OK ||
+	   HAL_FDCAN_ConfigFilter(&hfdcan2,&fdcan_filter)!=HAL_OK ||
+	   HAL_FDCAN_ConfigFilter(&hfdcan3,&fdcan_filter)!=HAL_OK)
 	{
 		Error_Handler();
 	}
 	HAL_FDCAN_ConfigFifoWatermark(&hfdcan1, FDCAN_CFG_RX_FIFO0, 1);
+	HAL_FDCAN_ConfigFifoWatermark(&hfdcan2, FDCAN_CFG_RX_FIFO0, 1);
+	HAL_FDCAN_ConfigFifoWatermark(&hfdcan3, FDCAN_CFG_RX_FIFO0, 1);
 }
 /**
 ************************************************************************
@@ -66,8 +79,18 @@ uint8_t fdcanx_send_data(FDCAN_HandleTypeDef *hfdcan, uint16_t id, uint8_t *data
   TxHeader.TxEventFifoControl = FDCAN_NO_TX_EVENTS;										// 用于发送事件FIFO控制, 不存储 
   TxHeader.MessageMarker = 0x00; 			// 用于复制到TX EVENT FIFO的消息Maker来识别消息状态，范围0到0xFF                
     
-  if(HAL_FDCAN_AddMessageToTxFifoQ(hfdcan, &TxHeader, data)!=HAL_OK) 
+	if(HAL_FDCAN_AddMessageToTxFifoQ(hfdcan, &TxHeader, data)!=HAL_OK) 
 		return 1;//发送
+
+	motorOBJ *motor = NULL;
+	if (id == 1U) motor = &motorOBJ_1;
+	else if (id == 2U) motor = &motorOBJ_2;
+	else if (id == 3U) motor = &motorOBJ_3;
+	else if (id == 4U) motor = &motorOBJ_4;
+	else if (id == 5U) motor = &motorOBJ_5;
+	else if (id == 6U) motor = &motorOBJ_6;
+	else if (id == 7U) motor = &motorOBJ_7;
+	if (motor != NULL && len == 8U) MOTOR_RecordTx(motor, data, HAL_GetTick());
 	return 0;	
 }
 /**
@@ -121,16 +144,6 @@ void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef *hfdcan, uint32_t RxFifo0ITs)
 * @details:    	供用户调用的接收弱函数
 ************************************************************************
 **/
-#include "motor.h"
-
-extern motorOBJ motorOBJ_1;
-extern motorOBJ motorOBJ_2;
-extern motorOBJ motorOBJ_3;
-extern motorOBJ motorOBJ_4;
-extern motorOBJ motorOBJ_5;
-extern motorOBJ motorOBJ_6;
-extern motorOBJ motorOBJ_7;
-
 uint8_t rx_data1[8] = {0};
 void fdcan1_rx_callback(void)
 {
@@ -139,12 +152,16 @@ void fdcan1_rx_callback(void)
 		uint8_t motor_id = rx_data1[0] & 0x0F;
 		if (motor_id == 1) {
 			MOTOR_FeedbackParse(&motorOBJ_1, rx_data1);
+			MOTOR_RecordRx(&motorOBJ_1, rx_data1, HAL_GetTick());
 		} else if (motor_id == 2) {
 			MOTOR_FeedbackParse(&motorOBJ_2, rx_data1);
+			MOTOR_RecordRx(&motorOBJ_2, rx_data1, HAL_GetTick());
 		} else if (motor_id == 3) {
 			MOTOR_FeedbackParse(&motorOBJ_3, rx_data1);
+			MOTOR_RecordRx(&motorOBJ_3, rx_data1, HAL_GetTick());
 		} else if (motor_id == 4) {
 			MOTOR_FeedbackParse(&motorOBJ_4, rx_data1);
+			MOTOR_RecordRx(&motorOBJ_4, rx_data1, HAL_GetTick());
 		}
 	}
 }
@@ -157,10 +174,13 @@ void fdcan2_rx_callback(void)
 		uint8_t motor_id = rx_data2[0] & 0x0F;
 		if (motor_id == 5) {
 			MOTOR_FeedbackParse(&motorOBJ_5, rx_data2);
+			MOTOR_RecordRx(&motorOBJ_5, rx_data2, HAL_GetTick());
 		} else if (motor_id == 6) {
 			MOTOR_FeedbackParse(&motorOBJ_6, rx_data2);
+			MOTOR_RecordRx(&motorOBJ_6, rx_data2, HAL_GetTick());
 		} else if (motor_id == 7) {
 			MOTOR_FeedbackParse(&motorOBJ_7, rx_data2);
+			MOTOR_RecordRx(&motorOBJ_7, rx_data2, HAL_GetTick());
 		}
 	}
 }

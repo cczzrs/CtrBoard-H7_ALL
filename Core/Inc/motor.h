@@ -186,9 +186,37 @@ typedef struct motorOBJ
     float KP;   // KP：  MIN 0-500    N/r
     float KD;   // KD：  MIN 0-5      N*s/r
     float I;    // 转矩： MIN +-28    N*m
+
+    /* UI telemetry.  These fields are written by the CAN path and read by LCD. */
+    volatile uint32_t last_feedback_tick;
+    volatile uint32_t last_tx_tick;
+    uint8_t last_rx_frame[8];
+    uint8_t last_tx_frame[8];
+    volatile uint8_t last_rx_valid;
+    volatile uint8_t last_tx_valid;
     
 
 }motorOBJ;
+
+typedef struct {
+    uint8_t state;
+    float pos;
+    float vel;
+    float tor;
+    float temp_mos;
+    float temp_rotor;
+    float target_pos;
+    float target_sped;
+    float kp;
+    float kd;
+    float current;
+    uint32_t last_feedback_tick;
+    uint32_t last_tx_tick;
+    uint8_t last_rx_frame[8];
+    uint8_t last_tx_frame[8];
+    uint8_t last_rx_valid;
+    uint8_t last_tx_valid;
+} motorSnapshot;
 
 
 /**
@@ -212,6 +240,10 @@ void MOTOR_GenerateControlFrame(float POS, float SPED, float KP, float KD, float
     解析反馈报文 CAN数据帧
  */
 void MOTOR_FeedbackParse(motorOBJ *m, uint8_t *rx_data);
+void MOTOR_RecordTx(motorOBJ *m, const uint8_t *tx_data, uint32_t tick);
+void MOTOR_RecordRx(motorOBJ *m, const uint8_t *rx_data, uint32_t tick);
+void MOTOR_GetSnapshot(const motorOBJ *m, motorSnapshot *snapshot);
+void MOTOR_ResetTargets(motorOBJ *m);
 
 /**
     获取使能报文
