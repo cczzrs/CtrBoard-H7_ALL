@@ -135,9 +135,9 @@ int main(void)
   /* Enable the CPU Cache */
 
   /* Enable I-Cache--------------使用缓存命令 优化速度（注意缓存同步性）----------*/
-  SCB_EnableICache();
+  // SCB_EnableICache();
   /* Enable D-Cache--------------使用缓存数据 优化速度（注意缓存同步性）----------*/
-  SCB_EnableDCache();
+  // SCB_EnableDCache();
   // 刷新 Cache，使得 CPU 能读到 DMA 写入的最新的物理内存值 使用特定参数缓存前同步最新缓存
   // SCB_InvalidateDCache_by_Addr((uint32_t *)((uint32_t)adc_val & ~(31UL)), 32);
 

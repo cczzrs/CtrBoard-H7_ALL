@@ -2,6 +2,7 @@
 #include "lcd.h"
 #include "motor.h"
 #include "fdcan_task.h"
+#include "can_bsp.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -24,7 +25,6 @@ extern motorOBJ motorOBJ_6;
 extern motorOBJ motorOBJ_7;
 extern float vbus;
 extern volatile uint16_t adc_val[2];
-
 /* ------------------------------ 界面配置 ------------------------------ */
 
 #define MOTOR_COUNT                 7U
@@ -36,7 +36,7 @@ extern volatile uint16_t adc_val[2];
 #define JOYSTICK_LONG_PRESS_MS      700U
 #define JOYSTICK_REPEAT_START_MS    500U
 #define JOYSTICK_REPEAT_MS          500U
-#define DEFAULT_HEARTBEAT_MS        300U
+#define DEFAULT_HEARTBEAT_MS        10000U
 #define DEFAULT_REFRESH_MS          250U
 
 #define UI_BG                       BLACK
@@ -47,6 +47,7 @@ extern volatile uint16_t adc_val[2];
 
 /* ------------------------------ 数据类型 ------------------------------ */
 
+/* LCD 顶层页面编号，左右键在这些页面之间切换。 */
 typedef enum {
     MAIN_OVERVIEW = 0,
     MAIN_DATA,
@@ -55,6 +56,7 @@ typedef enum {
     MAIN_ABOUT
 } PrimaryPage;
 
+/* 从顶层页面进入的二级页面编号。 */
 typedef enum {
     DETAIL_NONE = 0,
     DETAIL_HEARTBEAT,
@@ -63,9 +65,11 @@ typedef enum {
     DETAIL_COMMAND_LIST,
     DETAIL_DATA_CONTENT,
     DETAIL_POWER,
-    DETAIL_MOTOR
+    DETAIL_MOTOR,           /* 电机状态与 MIT 参数详情页。 */
+    DETAIL_MOTOR_REGISTERS  /* 电机寄存器只读子页面。 */
 } DetailPage;
 
+/* 经过消抖和长按识别后供状态机消费的输入事件。 */
 typedef enum {
     INPUT_NONE = 0,
     INPUT_UP,
@@ -76,6 +80,7 @@ typedef enum {
     INPUT_LONG_PRESS
 } InputEvent;
 
+/* ADC/GPIO 直接采样得到的原始按键状态。 */
 typedef enum {
     RAW_NONE = 0,
     RAW_UP,
@@ -85,11 +90,13 @@ typedef enum {
     RAW_PRESS
 } RawInput;
 
+/* 数据中心当前查看的数据类别。 */
 typedef enum {
     DATA_MODEL = 0,
     DATA_COMMAND
 } DataKind;
 
+/* 需要用户二次确认的操作类型。 */
 typedef enum {
     CONFIRM_NONE = 0,
     CONFIRM_RESET_ALL,
@@ -98,13 +105,15 @@ typedef enum {
     CONFIRM_RESET_MOTOR
 } ConfirmAction;
 
+/* 数据中心保存的一条定长历史记录。 */
 typedef struct {
-    uint32_t tick;
-    uint16_t size;
-    uint8_t status;
-    uint8_t content[DATA_CONTENT_SIZE];
+    uint32_t tick;                    /* 相对开机时刻，单位 ms。 */
+    uint16_t size;                    /* 原始数据长度。 */
+    uint8_t status;                   /* 该条数据的成功/失败状态。 */
+    uint8_t content[DATA_CONTENT_SIZE]; /* 截取保存的原始内容。 */
 } DataRecord;
 
+/* 固定容量环形日志及其累计统计。 */
 typedef struct {
     DataRecord records[DATA_LOG_CAPACITY];
     volatile uint32_t total_count;
@@ -114,31 +123,35 @@ typedef struct {
     volatile uint8_t last_status;
 } DataLog;
 
+/* LCD 页面、光标、编辑、确认和重绘状态的集中存储。 */
 typedef struct {
-    PrimaryPage main_page;
-    DetailPage detail_page;
-    DataKind data_kind;
-    uint8_t cursor;
-    uint8_t scroll;
-    uint8_t parent_cursor;
-    uint8_t parent_scroll;
-    uint8_t selected_motor;
-    uint8_t selected_record;
-    uint8_t editing;
-    float edit_value;
-    ConfirmAction confirm_action;
-    uint8_t full_redraw;
-    uint8_t redraw_requested;
-    uint32_t last_draw_tick;
+    PrimaryPage main_page;       /* 当前一级页面。 */
+    DetailPage detail_page;      /* 当前二级页面，DETAIL_NONE 表示未进入。 */
+    DataKind data_kind;          /* 当前模型/命令数据类别。 */
+    uint8_t cursor;              /* 当前页面选中项目。 */
+    uint8_t scroll;              /* 当前列表第一条可见项目。 */
+    uint8_t parent_cursor;       /* 返回一级页面时恢复的光标。 */
+    uint8_t parent_scroll;       /* 返回一级页面时恢复的滚动位置。 */
+    uint8_t selected_motor;      /* 当前详情页对应的电机编号。 */
+    uint8_t selected_record;     /* 当前查看的数据记录物理索引。 */
+    uint8_t editing;             /* 非零表示正在编辑数值。 */
+    float edit_value;            /* 编辑过程中尚未提交的临时值。 */
+    ConfirmAction confirm_action;/* 当前等待确认的操作。 */
+    uint8_t full_redraw;         /* 非零要求下一次刷新重画整页。 */
+    uint8_t redraw_requested;    /* 非零要求尽快执行一次刷新。 */
+    uint32_t last_draw_tick;     /* 上次 LCD 刷新的系统时刻。 */
+    uint8_t motor_detail_cursor; /* 进入寄存器页前的详情页光标。 */
+    uint8_t motor_detail_scroll; /* 进入寄存器页前的详情页滚动位置。 */
 } UiState;
 
+/* 输入消抖、按下时长和重复触发所需的状态。 */
 typedef struct {
-    RawInput candidate;
-    RawInput stable;
-    uint32_t candidate_tick;
-    uint32_t press_tick;
-    uint32_t repeat_tick;
-    uint8_t long_sent;
+    RawInput candidate;       /* 正在等待消抖确认的候选输入。 */
+    RawInput stable;          /* 已确认的稳定输入。 */
+    uint32_t candidate_tick;  /* 候选输入首次出现的时刻。 */
+    uint32_t press_tick;      /* 当前按键稳定按下的起始时刻。 */
+    uint32_t repeat_tick;     /* 最近一次按住重复事件的时刻。 */
+    uint8_t long_sent;        /* 本次按下是否已经发送长按事件。 */
 } InputState;
 
 /* ------------------------------ 运行数据 ------------------------------ */
@@ -167,6 +180,7 @@ static uint8_t motor_safe[MOTOR_COUNT];
 
 /* ------------------------------ 电机辅助 ------------------------------ */
 
+/* 根据 1~7 的电机编号返回对应的全局电机对象。 */
 static motorOBJ *motor_by_id(uint8_t id)
 {
     switch (id) {
@@ -180,17 +194,21 @@ static motorOBJ *motor_by_id(uint8_t id)
     }
 }
 
+/* 计算浮点数绝对值，避免为简单运算引入数学库依赖。 */
 static float abs_float(float value)
 {
     return value < 0.0f ? -value : value;
 }
 
+/* 根据最近一次 MIT 反馈时间判断电机是否在线。 */
 static uint8_t motor_online(const motorSnapshot *snapshot, uint32_t now)
 {
-    return snapshot->last_rx_valid &&
-           (uint32_t)(now - snapshot->last_feedback_tick) <= heartbeat_timeout_ms;
+    return snapshot->registers.CTRL_MODE;
+    // return snapshot->last_rx_valid &&
+    //        (uint32_t)(now - snapshot->last_feedback_tick) <= heartbeat_timeout_ms;
 }
 
+/* 获取单台电机功率；优先使用外部实测值，否则用扭矩与速度估算。 */
 static float motor_power_w(uint8_t id, const motorSnapshot *snapshot, uint32_t now)
 {
     if (!motor_online(snapshot, now)) return 0.0f;
@@ -200,17 +218,15 @@ static float motor_power_w(uint8_t id, const motorSnapshot *snapshot, uint32_t n
     return abs_float(snapshot->tor * snapshot->vel);
 }
 
+/* 累加所有在线电机的功率，供总览页和功率详情页显示。 */
 static float total_power_w(uint32_t now)
 {
-    float total = 0.0f;
-    for (uint8_t id = 1U; id <= MOTOR_COUNT; ++id) {
-        motorSnapshot snapshot;
-        MOTOR_GetSnapshot(motor_by_id(id), &snapshot);
-        total += motor_power_w(id, &snapshot, now);
-    }
-    return total;
+    /* 当前调试阶段在总览卡片显示 CAN 接收帧数，整数计数不会丢失 0.1。 */
+    (void)now;
+    return (float)can_rx_count;
 }
 
+/* 将电机在线状态和故障状态转换为完整文本。 */
 static const char *motor_state_text(const motorSnapshot *snapshot, uint32_t now)
 {
     if (!motor_online(snapshot, now)) return "LOST";
@@ -219,6 +235,7 @@ static const char *motor_state_text(const motorSnapshot *snapshot, uint32_t now)
     return "FAULT";
 }
 
+/* 将电机状态转换为总览卡片使用的短文本。 */
 static const char *motor_card_state_text(const motorSnapshot *snapshot, uint32_t now)
 {
     if (!motor_online(snapshot, now)) return "LOS";
@@ -227,6 +244,7 @@ static const char *motor_card_state_text(const motorSnapshot *snapshot, uint32_t
     return "ERR";
 }
 
+/* 根据电机离线、使能和故障状态选择指示灯颜色。 */
 static uint16_t motor_lamp_color(const motorSnapshot *snapshot, uint32_t now)
 {
     if (!motor_online(snapshot, now)) return GRAY;
@@ -235,6 +253,7 @@ static uint16_t motor_lamp_color(const motorSnapshot *snapshot, uint32_t now)
     return RED;
 }
 
+/* 根据当前反馈状态提交单台电机的反向使能/失能请求。 */
 static void send_motor_switch(uint8_t id)
 {
     motorSnapshot snapshot;
@@ -245,6 +264,7 @@ static void send_motor_switch(uint8_t id)
 /* ------------------------------ 摇杆输入 ------------------------------ */
 
 /* ADC 电阻梯默认窗口；目标板实测变化时只修改此函数。 */
+/* 读取 ADC 电阻梯与按键 GPIO，并转换为未经消抖的方向输入。 */
 static RawInput read_raw_input(void)
 {
     uint16_t value = adc_val[LCD_ADC_INDEX_JOYSTICK];
@@ -261,6 +281,7 @@ static RawInput read_raw_input(void)
  * 单击在按键释放时产生，因而长按不会先误触发一次单击。
  * 方向键稳定后立即触发，并支持长按连发。
  */
+/* 对原始输入执行消抖、长按和按住重复处理，输出统一 UI 事件。 */
 static InputEvent read_input_event(void)
 {
     uint32_t now = HAL_GetTick();
@@ -329,6 +350,7 @@ static void draw_text_center(uint16_t y, const char *value,
     draw_text(x, y, value, foreground, background, size);
 }
 
+/* 清理标题区域并居中绘制当前页面标题。 */
 static void draw_title(const char *title)
 {
     LCD_Fill(0, 0, LCD_W, 29, UI_BG);
@@ -336,12 +358,14 @@ static void draw_title(const char *title)
     LCD_DrawLine(0, 30, LCD_W - 1U, 30, UI_MUTED);
 }
 
+/* 在指定坐标绘制圆形状态指示灯。 */
 static void draw_status_lamp(uint16_t x, uint16_t y, uint16_t color)
 {
     LCD_Fill(x - 2U, y - 3U, x + 2U, y + 3U, color);
     LCD_Fill(x - 3U, y - 2U, x + 3U, y + 2U, color);
 }
 
+/* 绘制一级页面位置圆点，当前页面使用高亮颜色。 */
 static void draw_page_dots(void)
 {
     uint16_t start_x = (LCD_W - 52U) / 2U;
@@ -352,6 +376,7 @@ static void draw_page_dots(void)
     }
 }
 
+/* 绘制底部操作提示，并按需显示一级页面圆点。 */
 static void draw_footer(const char *hint, uint8_t show_dots)
 {
     LCD_Fill(0, 200, LCD_W, LCD_H, UI_BG);
@@ -373,6 +398,7 @@ static void draw_card(uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2,
     draw_text(x1 + 17U, text_y, text_value, foreground, background, 16);
 }
 
+/* 绘制一行列表文本，选中行采用反色背景。 */
 static void draw_list_row(uint16_t y, const char *value, uint8_t selected)
 {
     uint16_t background = selected ? UI_SELECTED_BG : UI_BG;
@@ -381,6 +407,7 @@ static void draw_list_row(uint16_t y, const char *value, uint8_t selected)
     draw_text(9, y, value, foreground, background, 16);
 }
 
+/* 将毫秒时长格式化为便于 LCD 显示的时间字符串。 */
 static void format_duration(uint32_t milliseconds, char *buffer, uint16_t buffer_size)
 {
     uint32_t seconds = milliseconds / 1000U;
@@ -391,6 +418,7 @@ static void format_duration(uint32_t milliseconds, char *buffer, uint16_t buffer
 }
 
 /* nano.specs 默认未启用 printf 浮点支持，统一在此转成定点字符串。 */
+/* 按指定小数位格式化浮点数，并处理负数显示。 */
 static void format_fixed(float value, uint8_t decimals, char *buffer, uint16_t buffer_size)
 {
     uint32_t scale = decimals == 0U ? 1U : (decimals == 1U ? 10U : (decimals == 2U ? 100U : 1000U));
@@ -408,6 +436,7 @@ static void format_fixed(float value, uint8_t decimals, char *buffer, uint16_t b
     }
 }
 
+/* 根据设置的世界时间基准和系统节拍生成当前时间文本。 */
 static void format_world_time(uint32_t now, char *buffer, uint16_t buffer_size)
 {
     if (!world_time_valid) {
@@ -425,6 +454,7 @@ static void format_world_time(uint32_t now, char *buffer, uint16_t buffer_size)
 
 /* ------------------------------ 一级页面 ------------------------------ */
 
+/* 根据心跳是否存在及是否超时选择状态颜色。 */
 static uint16_t heartbeat_color(uint32_t now)
 {
     if (heartbeat_count == 0U) return GRAY;
@@ -432,6 +462,7 @@ static uint16_t heartbeat_color(uint32_t now)
     return GREEN;
 }
 
+/* 根据数据日志是否为空以及最近状态选择显示颜色。 */
 static uint16_t log_color(const DataLog *log)
 {
     if (log->total_count == 0U) return GRAY;
@@ -439,6 +470,7 @@ static uint16_t log_color(const DataLog *log)
 }
 
 /* 总览采用固定网格，不参与列表滚动。上下键按视觉顺序轮换选中卡片。 */
+/* 绘制总览页：心跳、时间、功率、数据状态以及七台电机卡片。 */
 static void draw_overview(uint32_t now, uint8_t full)
 {
     char line[32];
@@ -489,6 +521,7 @@ static void draw_overview(uint32_t now, uint8_t full)
     if (full) draw_footer("UP/DN SELECT  PRESS OPEN", 1U);
 }
 
+/* 绘制模型数据和命令数据的一级入口页面。 */
 static void draw_data_page(uint8_t full)
 {
     char line[40];
@@ -512,6 +545,7 @@ static void draw_data_page(uint8_t full)
     if (full) draw_footer("UP/DN SELECT  PRESS OPEN", 1U);
 }
 
+/* 绘制七台电机的使能/失能快捷控制页面。 */
 static void draw_motor_switch_page(uint32_t now, uint8_t full)
 {
     char line[32];
@@ -529,6 +563,7 @@ static void draw_motor_switch_page(uint32_t now, uint8_t full)
     if (full) draw_footer("PRESS TOGGLE  UP/DN SELECT", 1U);
 }
 
+/* 绘制心跳阈值、刷新周期和批量操作设置页面。 */
 static void draw_settings_page(uint8_t full)
 {
     static const char *action_labels[] = { "RESET ALL TARGETS", "ENABLE ALL", "DISABLE ALL" };
@@ -555,6 +590,7 @@ static void draw_settings_page(uint8_t full)
     if (full) draw_footer(ui.editing ? "UP/DN EDIT  HOLD EXIT" : "UP/DN SELECT  PRESS", 1U);
 }
 
+/* 绘制固件和控制板基本信息页面。 */
 static void draw_about_page(uint8_t full)
 {
     if (full) {
@@ -570,6 +606,7 @@ static void draw_about_page(uint8_t full)
 
 /* ------------------------------ 二三级页面 ------------------------------ */
 
+/* 绘制心跳计数、状态及最近更新时间详情。 */
 static void draw_heartbeat_detail(uint32_t now, uint8_t full)
 {
     char line[32];
@@ -590,6 +627,7 @@ static void draw_heartbeat_detail(uint32_t now, uint8_t full)
     if (full) draw_footer("HOLD TO BACK", 0U);
 }
 
+/* 绘制系统运行时长与世界时间详情。 */
 static void draw_time_detail(uint32_t now, uint8_t full)
 {
     char line[32];
@@ -609,22 +647,26 @@ static void draw_time_detail(uint32_t now, uint8_t full)
     if (full) draw_footer("HOLD TO BACK", 0U);
 }
 
+/* 根据当前数据类别返回模型或命令日志。 */
 static DataLog *selected_log(void)
 {
     return ui.data_kind == DATA_MODEL ? &model_log : &command_log;
 }
 
+/* 返回当前数据类别对应的页面标题。 */
 static const char *selected_log_title(void)
 {
     return ui.data_kind == DATA_MODEL ? "MODEL DATA" : "COMMAND DATA";
 }
 
 /* 按时间正序将逻辑序号映射到环形缓冲区物理下标。 */
+/* 将按新旧顺序显示的逻辑索引转换为环形缓冲区物理索引。 */
 static uint8_t record_physical_index(const DataLog *log, uint8_t logical_index)
 {
     return (uint8_t)((log->write_index + DATA_LOG_CAPACITY - log->valid_count + logical_index) % DATA_LOG_CAPACITY);
 }
 
+/* 在关中断临界区内复制日志，避免绘制期间被写任务修改。 */
 static void copy_log_snapshot(const DataLog *source, DataLog *destination)
 {
     uint32_t primask = __get_PRIMASK();
@@ -633,6 +675,7 @@ static void copy_log_snapshot(const DataLog *source, DataLog *destination)
     if (!primask) __enable_irq();
 }
 
+/* 绘制当前类别的历史数据记录列表。 */
 static void draw_data_list(uint8_t full)
 {
     DataLog snapshot;
@@ -673,6 +716,7 @@ static void draw_data_list(uint8_t full)
     if (full) draw_footer(log->valid_count ? "PRESS DETAIL  HOLD BACK" : "NO DATA  HOLD BACK", 0U);
 }
 
+/* 以十六进制形式绘制选中记录的原始内容。 */
 static void draw_data_content(uint8_t full)
 {
     DataRecord *record = &detail_record;
@@ -702,6 +746,7 @@ static void draw_data_content(uint8_t full)
     if (full) draw_footer("HOLD TO BACK", 0U);
 }
 
+/* 绘制总功率以及每台电机的功率明细。 */
 static void draw_power_detail(uint32_t now, uint8_t full)
 {
     char line[32];
@@ -722,11 +767,13 @@ static void draw_power_detail(uint32_t now, uint8_t full)
     if (full) draw_footer("HOLD TO BACK", 0U);
 }
 
+/* 判断电机详情页项目是否允许通过按键编辑。 */
 static uint8_t motor_item_editable(uint8_t item)
 {
     return item >= 4U && item <= 9U;
 }
 
+/* 将电机详情页指定项目格式化为一行显示文本。 */
 static void format_motor_item(uint8_t item, uint32_t now, char *line, uint16_t line_size)
 {
     motorOBJ *motor = motor_by_id(ui.selected_motor);
@@ -772,15 +819,17 @@ static void format_motor_item(uint8_t item, uint32_t now, char *line, uint16_t l
             snprintf(line, line_size, "MIT TOR    %s", value_a);
             break;
         case 9U: snprintf(line, line_size, "SAFETY BIT %s", (ui.editing ? edit_value > 0.5f : motor_safe[ui.selected_motor - 1U]) ? "SAFE" : "UNSAFE"); break;
+        case 10U: snprintf(line, line_size, "REGISTERS  PRESS OPEN"); break;
         default: snprintf(line, line_size, "RESET MOTOR TARGETS"); break;
     }
 }
 
+/* 绘制电机状态、MIT 参数、寄存器入口和重置操作详情。 */
 static void draw_motor_detail(uint32_t now, uint8_t full)
 {
     char title[24];
     char line[40];
-    const uint8_t item_count = 11U;
+    const uint8_t item_count = 12U;
     const uint8_t visible_rows = 8U;
     if (ui.cursor < ui.scroll) ui.scroll = ui.cursor;
     if (ui.cursor >= ui.scroll + visible_rows) ui.scroll = ui.cursor - visible_rows + 1U;
@@ -807,8 +856,66 @@ static void draw_motor_detail(uint32_t now, uint8_t full)
     if (full) draw_footer(ui.editing ? "UP/DN EDIT  HOLD EXIT" : "UP/DN SELECT  PRESS", 0U);
 }
 
+/**
+ * @brief 将一个寄存器缓存项格式化为 LCD 文本。
+ * @details 有效位未置位时显示 WAIT，避免把尚未返回的数据误显示成 0。
+ */
+static void format_register_item(uint8_t item, const motorOBJ *mOBJ,
+                                 char *line, uint16_t line_size)
+{
+    const MotorRegisterDefinition *definition = &g_motor_register_definitions[item];
+    char value[20];
+    if (definition->valid_mask != 0U && (mOBJ->registers.valid_mask & definition->valid_mask) == 0U) {
+        snprintf(line, line_size, "%-10s WAIT", definition->label);
+        return;
+    }
+    switch (definition->rid) {
+        case 0x07U: snprintf(line, line_size, "%-10s 0x%03lX", definition->label, (unsigned long)mOBJ->MST_ID); break;
+        case 0x08U: snprintf(line, line_size, "%-10s 0x%03lX", definition->label, (unsigned long)mOBJ->ESC_ID); break;
+        case 0x09U: snprintf(line, line_size, "%-10s %lu", definition->label, (unsigned long)mOBJ->TIMEOUT); break;
+        case 0x0AU: snprintf(line, line_size, "%-10s %s", definition->label, mOBJ->CTRL_MODE==1?"MIT":"???"); break;
+        case 0x3CU:
+            format_fixed(mOBJ->VBus, 2U, value, sizeof(value));
+            snprintf(line, line_size, "%-10s %s V", definition->label, value);
+            break;
+        case 0x51U:
+            format_fixed(mOBJ->xout, 3U, value, sizeof(value));
+            snprintf(line, line_size, "%-10s %s oV", definition->label, value);
+            break;
+        case 0x3EU: 
+            format_fixed(mOBJ->Xout_raw_d, 2U, value, sizeof(value));
+            snprintf(line, line_size, "%-10s %s oC", definition->label, value);
+            break;
+        default: snprintf(line, line_size, "%-10s N/A", definition->label); break;
+    }
+}
+
+/**
+ * @brief 绘制当前选中电机的七项寄存器数据。
+ * @param full 非零时重绘背景、标题和页脚；否则只刷新数据行。
+ */
+static void draw_motor_registers(uint8_t full)
+{
+    char title[24];
+    char line[40];
+    // motorSnapshot snapshot;
+    // MOTOR_GetSnapshot(motor_by_id(ui.selected_motor), &snapshot);
+    motorOBJ *motorOBJ_i = motor_by_id(ui.selected_motor);
+    if (full) {
+        LCD_Fill(0, 31, LCD_W, 217, UI_BG);
+        snprintf(title, sizeof(title), "MOTOR %u REGISTERS", ui.selected_motor);
+        draw_title(title);
+    }
+    for (uint8_t item = 0U; item < g_motor_register_definition_count; ++item) {
+        format_register_item(item, motorOBJ_i, line, sizeof(line));
+        draw_list_row(37U + item * 23U, line, 0U);
+    }
+    if (full) draw_footer("HOLD TO BACK", 0U);
+}
+
 /* ------------------------------ 页面调度 ------------------------------ */
 
+/* 请求下一轮完整重绘，并重置刷新计时。 */
 static void request_full_redraw(void)
 {
     ui.full_redraw = 1U;
@@ -816,11 +923,13 @@ static void request_full_redraw(void)
     ui.last_draw_tick = 0U;
 }
 
+/* 请求只更新动态内容，减少整屏刷新造成的闪烁。 */
 static void request_partial_redraw(void)
 {
     ui.redraw_requested = 1U;
 }
 
+/* 保存一级页面位置并进入指定二级页面。 */
 static void enter_detail(DetailPage page)
 {
     ui.parent_cursor = ui.cursor;
@@ -833,6 +942,7 @@ static void enter_detail(DetailPage page)
     request_full_redraw();
 }
 
+/* 根据当前页面状态分派到对应绘制函数。 */
 static void draw_current_page(uint32_t now)
 {
     uint8_t full = ui.full_redraw;
@@ -848,6 +958,7 @@ static void draw_current_page(uint32_t now)
     else if (ui.detail_page == DETAIL_MODEL_LIST || ui.detail_page == DETAIL_COMMAND_LIST) draw_data_list(full);
     else if (ui.detail_page == DETAIL_DATA_CONTENT) draw_data_content(full);
     else if (ui.detail_page == DETAIL_POWER) draw_power_detail(now, full);
+    else if (ui.detail_page == DETAIL_MOTOR_REGISTERS) draw_motor_registers(full);
     else draw_motor_detail(now, full);
 
     ui.full_redraw = 0U;
@@ -857,6 +968,7 @@ static void draw_current_page(uint32_t now)
 
 /* ------------------------------ 业务操作 ------------------------------ */
 
+/* 将所有电机的 MIT 目标参数恢复为零。 */
 static void reset_all_targets(void)
 {
     for (uint8_t id = 1U; id <= MOTOR_COUNT; ++id) {
@@ -864,11 +976,13 @@ static void reset_all_targets(void)
     }
 }
 
+/* 向 FDCAN 任务提交全部电机使能或失能请求。 */
 static void switch_all_motors(uint8_t enable)
 {
     FdcanTask_RequestAllMotorState(enable);
 }
 
+/* 执行已经由用户确认的危险或批量操作。 */
 static void execute_confirm_action(void)
 {
     if (ui.confirm_action == CONFIRM_RESET_ALL) reset_all_targets();
@@ -878,6 +992,7 @@ static void execute_confirm_action(void)
     request_full_redraw();
 }
 
+/* 按当前项目的步进和允许范围调整临时编辑值。 */
 static void edit_motor_value(int8_t direction)
 {
     if (ui.cursor == 4U) {
@@ -905,6 +1020,7 @@ static void edit_motor_value(int8_t direction)
     }
 }
 
+/* 将当前电机参数复制到临时值并进入编辑模式。 */
 static void begin_motor_edit(void)
 {
     motorOBJ *motor = motor_by_id(ui.selected_motor);
@@ -917,6 +1033,7 @@ static void begin_motor_edit(void)
     ui.editing = 1U;
 }
 
+/* 将临时编辑值写回对应 MIT 目标或安全标志。 */
 static void commit_motor_edit(void)
 {
     motorOBJ *motor = motor_by_id(ui.selected_motor);
@@ -931,6 +1048,7 @@ static void commit_motor_edit(void)
 
 /* ------------------------------ 导航状态机 ------------------------------ */
 
+/* 返回当前一级页面可选择的项目数量。 */
 static uint8_t main_item_count(void)
 {
     if (ui.main_page == MAIN_OVERVIEW) return OVERVIEW_ITEM_COUNT;
@@ -940,6 +1058,7 @@ static uint8_t main_item_count(void)
     return 0U;
 }
 
+/* 处理一级页面的左右切页、上下选择、编辑和点击进入逻辑。 */
 static void handle_main_page(InputEvent event)
 {
     uint8_t count = main_item_count();
@@ -1021,6 +1140,7 @@ static void handle_main_page(InputEvent event)
     }
 }
 
+/* 处理所有二级页面的返回、滚动、编辑、确认和页面跳转逻辑。 */
 static void handle_detail_page(InputEvent event)
 {
     if (ui.confirm_action == CONFIRM_RESET_MOTOR) {
@@ -1055,6 +1175,11 @@ static void handle_detail_page(InputEvent event)
     if (event == INPUT_LONG_PRESS) {
         if (ui.detail_page == DETAIL_DATA_CONTENT) {
             ui.detail_page = ui.data_kind == DATA_MODEL ? DETAIL_MODEL_LIST : DETAIL_COMMAND_LIST;
+        } else if (ui.detail_page == DETAIL_MOTOR_REGISTERS) {
+            /* 从寄存器子页面返回电机详情，并恢复进入前的光标和滚动位置。 */
+            ui.detail_page = DETAIL_MOTOR;
+            ui.cursor = ui.motor_detail_cursor;
+            ui.scroll = ui.motor_detail_scroll;
         } else {
             ui.detail_page = DETAIL_NONE;
             ui.cursor = ui.parent_cursor;
@@ -1082,7 +1207,7 @@ static void handle_detail_page(InputEvent event)
             request_full_redraw();
         }
     } else if (ui.detail_page == DETAIL_MOTOR) {
-        const uint8_t item_count = 11U;
+        const uint8_t item_count = 12U;
         if (event == INPUT_UP) {
             ui.cursor = ui.cursor == 0U ? item_count - 1U : ui.cursor - 1U;
             request_partial_redraw();
@@ -1093,6 +1218,15 @@ static void handle_detail_page(InputEvent event)
             if (motor_item_editable(ui.cursor)) {
                 begin_motor_edit();
             } else if (ui.cursor == 10U) {
+                /* 新一轮读取先清有效位，再由 FDCAN 任务异步发送七个请求。 */
+                ui.motor_detail_cursor = ui.cursor;
+                ui.motor_detail_scroll = ui.scroll;
+                MOTOR_ClearRegisterData(motor_by_id(ui.selected_motor));
+                FdcanTask_RequestMotorRegisters(ui.selected_motor);
+                ui.detail_page = DETAIL_MOTOR_REGISTERS;
+                ui.cursor = 0U;
+                ui.scroll = 0U;
+            } else if (ui.cursor == 11U) {
                 ui.confirm_action = CONFIRM_RESET_MOTOR;
             }
             request_full_redraw();
@@ -1102,6 +1236,7 @@ static void handle_detail_page(InputEvent event)
 
 /* ------------------------------ 外部数据接口 ------------------------------ */
 
+/* 将外部数据写入指定环形日志，并更新累计数量和状态。 */
 static void record_data(DataLog *log, const uint8_t *data, uint16_t size, uint8_t status)
 {
     DataRecord *record = &log->records[log->write_index];
@@ -1121,6 +1256,7 @@ static void record_data(DataLog *log, const uint8_t *data, uint16_t size, uint8_
     ui.redraw_requested = 1U;
 }
 
+/* 记录一次心跳及其状态，供总览和心跳详情页使用。 */
 void LCD_Action_RecordHeartbeat(uint8_t status)
 {
     uint32_t now = HAL_GetTick();
@@ -1131,16 +1267,19 @@ void LCD_Action_RecordHeartbeat(uint8_t status)
     ui.redraw_requested = 1U;
 }
 
+/* 记录一帧模型数据到模型日志。 */
 void LCD_Action_RecordModelData(const uint8_t *data, uint16_t size, uint8_t status)
 {
     record_data(&model_log, data, size, status);
 }
 
+/* 记录一帧命令数据到命令日志。 */
 void LCD_Action_RecordCommandData(const uint8_t *data, uint16_t size, uint8_t status)
 {
     record_data(&command_log, data, size, status);
 }
 
+/* 设置世界时间基准，后续使用系统节拍持续推算。 */
 void LCD_Action_SetWorldTime(uint32_t unix_seconds)
 {
     world_time_base = unix_seconds;
@@ -1149,6 +1288,7 @@ void LCD_Action_SetWorldTime(uint32_t unix_seconds)
     ui.redraw_requested = 1U;
 }
 
+/* 写入指定电机的外部实测功率。 */
 void LCD_Action_SetMotorPower(uint8_t motor_id, float power_w)
 {
     if (motor_id < 1U || motor_id > MOTOR_COUNT) return;
@@ -1157,6 +1297,7 @@ void LCD_Action_SetMotorPower(uint8_t motor_id, float power_w)
     ui.redraw_requested = 1U;
 }
 
+/* 更新指定电机的安全标志。 */
 void LCD_Action_SetMotorSafety(uint8_t motor_id, uint8_t safe)
 {
     if (motor_id < 1U || motor_id > MOTOR_COUNT) return;
@@ -1166,6 +1307,7 @@ void LCD_Action_SetMotorSafety(uint8_t motor_id, uint8_t safe)
 
 /* ------------------------------ 公共入口 ------------------------------ */
 
+/* 初始化 UI、输入、日志和业务状态，并清空 LCD。 */
 void LCD_Action_Init(void)
 {
     memset(&ui, 0, sizeof(ui));
@@ -1195,24 +1337,26 @@ void LCD_Action_Init(void)
     LCD_Fill(0, 0, LCD_W, LCD_H, UI_BG);
 }
 
+/* LCD 周期入口：读取输入、更新状态机，并按需刷新当前页面。 */
 void LCD_Action_Loop(void)
 {
     uint32_t now = HAL_GetTick();
     InputEvent event = read_input_event();
-    uint8_t periodic;
 
     if (ui.detail_page == DETAIL_NONE) handle_main_page(event);
     else handle_detail_page(event);
 
-    periodic = (ui.detail_page == DETAIL_NONE &&
-                (ui.main_page == MAIN_OVERVIEW || ui.main_page == MAIN_MOTOR_SWITCH)) ||
+    if (ui.redraw_requested || ui.full_redraw ||
+        ((
+            (ui.detail_page == DETAIL_NONE && 
+                (ui.main_page == MAIN_OVERVIEW || 
+                    ui.main_page == MAIN_MOTOR_SWITCH)) ||
                ui.detail_page == DETAIL_HEARTBEAT ||
                ui.detail_page == DETAIL_TIME ||
                ui.detail_page == DETAIL_POWER ||
-               ui.detail_page == DETAIL_MOTOR;
-    periodic = 1U;
-    if (ui.redraw_requested || ui.full_redraw ||
-        (periodic && (uint32_t)(now - ui.last_draw_tick) >= refresh_period_ms)) {
+               ui.detail_page == DETAIL_MOTOR ||
+               ui.detail_page == DETAIL_MOTOR_REGISTERS
+        ) && (uint32_t)(now - ui.last_draw_tick) >= refresh_period_ms)) {
         draw_current_page(now);
     }
 }

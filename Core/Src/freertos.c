@@ -52,7 +52,7 @@ osThreadId KeyTaskHandle;
 uint32_t KeyTaskBuffer[ 128 ];
 osStaticThreadDef_t KeyTaskControlBlock;
 osThreadId LcdTaskHandle;
-uint32_t LcdTaskBuffer[ 512 ];
+uint32_t LcdTaskBuffer[ 1024 ];
 osStaticThreadDef_t LcdTaskControlBlock;
 osThreadId ImuTaskHandle;
 uint32_t ImuTaskBuffer[ 1024 ];
@@ -150,7 +150,7 @@ void MX_FREERTOS_Init(void) {
   KeyTaskHandle = osThreadCreate(osThread(KeyTask), NULL);
   
   /* definition and creation of LcdTask */
-  osThreadStaticDef(LcdTask, LcdTask_Entry, osPriorityAboveNormal, 0, 512, LcdTaskBuffer, &LcdTaskControlBlock);
+  osThreadStaticDef(LcdTask, LcdTask_Entry, osPriorityAboveNormal, 0, 1024, LcdTaskBuffer, &LcdTaskControlBlock);
   LcdTaskHandle = osThreadCreate(osThread(LcdTask), NULL);
   
   /* definition and creation of ImuTask */

@@ -82,8 +82,102 @@
 #include <stdbool.h>
 typedef uint32_t uint32;
 /* USER CODE END Includes */
-
 /* USER CODE BEGIN Private defines */
+/* 目前电机协议统一使用经典 CAN 8 字节数据帧。 */
+#define MOTOR_CAN_DATA_LENGTH          8U
+/* 电机寄存器读取命令码，位于数据帧 D2。 */
+#define MOTOR_REGISTER_READ_COMMAND    0x33U
+/* 寄存器读写协议使用的固定 发送的标准帧 ID； 0x7FFU */
+#define MOTOR_REGISTER_SEND_FRAME_ID        0x7FFU
+/* 寄存器读写协议使用的固定 接收的标准帧 ID； 0x000U */
+#define MOTOR_REGISTER_RECEIVE_FRAME_ID        0x000U
+
+/* 七个详情寄存器对应的有效位，用于区分“值为 0”和“尚未收到”。 */
+#define MOTOR_REG_VALID_MST_ID         (0U)
+#define MOTOR_REG_VALID_ESC_ID         (0U)
+#define MOTOR_REG_VALID_TMOS           (0U)
+#define MOTOR_REG_VALID_CTRL_MODE      (1U << 3)
+#define MOTOR_REG_VALID_VBUS           (1U << 4)
+#define MOTOR_REG_VALID_XOUT           (1U << 5)
+#define MOTOR_REG_VALID_XOUT_RAW       (1U << 6)
+#define MOTOR_REG_VALID_ALL            0x7FU
+
+/* 寄存器原始 32 位数据对应的实际数据类型。 */
+typedef enum {
+    MOTOR_REGISTER_VALUE_UINT32 = 0, /* D4~D7 按小端无符号整数解释。 */
+    MOTOR_REGISTER_VALUE_FLOAT32     /* D4~D7 按 IEEE-754 单精度浮点数解释。 */
+} MotorRegisterValueType;
+
+/*
+ * 单个受支持寄存器的统一描述。
+ * 新增寄存器时在 motor.c 的 g_motor_register_definitions 中添加一项，
+ * 发送列表、RID 合法性验证和页面有效位判断都会共享该定义。
+ */
+typedef struct {
+    uint8_t rid;                         /* 寄存器地址。 */
+    const char *label;                   /* LCD 页面显示名称。 */
+    MotorRegisterValueType value_type;   /* 原始值的数据解释方式。 */
+    uint32_t valid_mask;                 /* 接收成功后设置的有效位。 */
+} MotorRegisterDefinition;
+
+/* 全局共享寄存器数据集及其元素数量，具体内容统一定义在 motor.c。 */
+extern const MotorRegisterDefinition g_motor_register_definitions[];
+extern const uint8_t g_motor_register_definition_count;
+
+typedef struct {
+    uint16_t identifier;                 /* 标准 CAN Identifier，范围 0~0x7FF。 */
+    uint8_t dlc;                         /* 数据长度，本协议有效值为 8。 */
+    uint8_t data[MOTOR_CAN_DATA_LENGTH]; /* 原始 D0~D7 数据。 */
+} MotorCanFrame;
+
+/* 接收帧经过协议识别后的类型。 */
+typedef enum {
+    MOTOR_CAN_MESSAGE_UNKNOWN = 0, /* 长度或内容不符合当前支持的协议。 */
+    MOTOR_CAN_MESSAGE_REGISTER,    /* 电机寄存器读取响应。 */
+    MOTOR_CAN_MESSAGE_MIT          /* 电机 MIT 状态反馈。 */
+} MotorCanMessageType;
+
+/* 寄存器帧解包后的逻辑字段，不依赖编译器结构体对齐方式。 */
+typedef struct {
+    uint16_t motor_id;  /* D0/D1 小端组合出的目标电机 ID。 */
+    uint8_t command;    /* D2 命令码。 */
+    uint8_t rid;        /* D3 寄存器地址。 */
+    uint32_t raw_value; /* D4~D7 小端组合出的原始 32 位值。 */
+} MotorRegisterFrame;
+
+/* MIT 控制命令的五个物理量，打包函数负责转换为定点数据。 */
+typedef struct {
+    float pos;     /* 目标位置，单位 rad。 */
+    float sped;    /* 目标速度，单位 rad/s。 */
+    float kp;      /* 位置比例增益。 */
+    float kd;      /* 速度阻尼增益。 */
+    float current; /* 目标转矩/电流映射值。 */
+} MotorMitCommand;
+
+/* MIT 反馈帧解包后的电机实时状态。 */
+typedef struct {
+    uint8_t state;    /* 电机状态或故障码。 */
+    uint8_t id;       /* 反馈帧 D0 低四位携带的电机 ID。 */
+    float pos;        /* 实际位置，单位 rad。 */
+    float vel;        /* 实际速度，单位 rad/s。 */
+    float tor;        /* 实际扭矩，单位 N·m。 */
+    float temp_mos;   /* MOS 温度，单位摄氏度。 */
+    float temp_rotor; /* 电机线圈温度，单位摄氏度。 */
+} MotorMitFeedback;
+
+/* 单台电机在详情页面使用的寄存器缓存。 */
+typedef struct {
+    uint32_t MST_ID;     /* 0x07：电机反馈 CAN ID。 */
+    uint32_t ESC_ID;     /* 0x08：电机接收 CAN ID。 */
+    uint32_t TIMEOUT;    /* 0x09：通信超时计数。 */
+    uint32_t CTRL_MODE;  /* 0x0A：当前控制模式。 */
+    float VBus;          /* 0x3C：母线电压。 */
+    float xout;          /* 0x51：输出轴位置。 */
+    float Xout_raw_d; /* 0x53：输出轴原始编码值。 */
+    volatile uint32_t valid_mask;  /* 已成功返回的寄存器集合。 */
+    volatile uint32_t update_tick; /* 最近一次寄存器更新的系统时刻。 */
+} MotorRegisterData;
+
 /**
  * @brief 电机对象结构体
  */
@@ -107,8 +201,9 @@ typedef struct motorOBJ
     // 0x51      81  float     xout        输出轴位置     RO  / float
     float xout;
     // 0x53      83  uint32    Xout_raw_d  输出轴原始值   RO  / uint32
-    uint32 Xout_raw_d;
-
+    float Xout_raw_d;
+    MotorRegisterData registers; /* 寄存器回包缓存，与 MIT 实时反馈分开存放。 */
+    volatile float count; /* 本电机收到并成功解析的 CAN 帧调试计数。 */
 /** 
     反馈报文     MST_ID 
     11 98 D3 7F F7 FF 22 21 // 反馈数据
@@ -217,6 +312,7 @@ typedef struct {
     uint8_t last_tx_frame[8];
     uint8_t last_rx_valid;
     uint8_t last_tx_valid;
+    MotorRegisterData registers;
 } motorSnapshot;
 
 
@@ -236,11 +332,29 @@ void MOTOR_Init(motorOBJ *m, uint32 ESC_ID);
  */
 void MOTOR_GetControlFrame(motorOBJ *m, uint8_t *tx_data);
 void MOTOR_GenerateControlFrame(float POS, float SPED, float KP, float KD, float I, uint8_t *tx_data);
+/* 将 MIT 物理参数打包为可直接发送的 CAN 帧。 */
+void MOTOR_BuildMitControlFrame(const MotorMitCommand *command, MotorCanFrame *frame, uint16_t identifier);
+/* 按 RID 查找共享寄存器定义；不存在时返回 NULL。 */
+const MotorRegisterDefinition *MOTOR_FindRegisterDefinition(uint8_t rid);
+/* 验证 RID 是否存在于全局共享寄存器数据集中。 */
+bool MOTOR_IsRegisterRidValid(uint8_t rid);
+/* 将 MIT 原始反馈帧解析为物理量；格式非法时返回 false。 */
+bool MOTOR_ParseMitFeedback(const MotorCanFrame *frame, MotorMitFeedback *feedback);
+/* 根据完整 CAN 帧内容判断寄存器响应、MIT 反馈或未知帧。 */
+MotorCanMessageType MOTOR_ClassifyCanFrame(const MotorCanFrame *frame);
+/* 构造指定电机、指定 RID 的寄存器读取请求。 */
+bool MOTOR_BuildRegisterReadFrame(uint16_t motor_id, uint8_t rid, MotorCanFrame *frame, uint16_t identifier);
+/* 解析寄存器响应，并保留 D4~D7 的原始 32 位值。 */
+bool MOTOR_ParseRegisterFrame(const MotorCanFrame *frame, MotorRegisterFrame *register_frame);
+/* 按 RID 将寄存器响应写入对应电机缓存。 */
+bool MOTOR_ApplyRegisterFrame(motorOBJ *m, const MotorRegisterFrame *register_frame, uint32_t tick);
+/* 开始新一轮读取前清除有效位，使页面重新显示 WAIT。 */
+void MOTOR_ClearRegisterData(motorOBJ *m);
 
 /**
     解析反馈报文 CAN数据帧
  */
-void MOTOR_FeedbackParse(motorOBJ *m, uint8_t *rx_data);
+void MOTOR_FeedbackParse(motorOBJ *m, MotorMitFeedback feedback);
 void MOTOR_RecordTx(motorOBJ *m, const uint8_t *tx_data, uint32_t tick);
 void MOTOR_RecordRx(motorOBJ *m, const uint8_t *rx_data, uint32_t tick);
 void MOTOR_GetSnapshot(const motorOBJ *m, motorSnapshot *snapshot);
