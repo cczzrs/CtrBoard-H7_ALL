@@ -47,6 +47,9 @@
 #define T_MIN -28.0f
 #define T_MAX 28.0f
 
+/* 电机对象只由本模块持有，其他模块统一按逻辑 ID 访问。 */
+static motorOBJ motor_objects[MOTOR_COUNT];
+
 /*
  * 电机寄存器的唯一共享数据集。
  * 发送任务、协议验证和 LCD 页面都使用该表，禁止在其他文件重复维护 RID 数组。
@@ -159,6 +162,36 @@ void MOTOR_Init(motorOBJ *m, uint32 ESC_ID) {
     }
 }
 
+/** @brief 按实际 ESC_ID 查找电机对象。 */
+motorOBJ *motor_by_id(uint32_t id) {
+    for (uint8_t i = 0; i < MOTOR_COUNT; ++i) {
+        if (id == motor_objects[i].ESC_ID) {
+            return &motor_objects[i];
+        }
+    }
+    return NULL;
+}
+
+/** @brief 按 0~6 的对象数组下标返回电机对象。 */
+motorOBJ *motor_by_i(uint8_t i) {
+    if (i >= MOTOR_COUNT) return NULL;
+    return &motor_objects[i];
+}
+
+
+/** @brief 依次初始化全部电机对象，设置每个电机 ESC_ID 。 */
+void MOTOR_InitAll(void) {
+    // MOTOR_COUNT
+    MOTOR_Init(motor_by_i(0), 0x01U);
+    MOTOR_Init(motor_by_i(1), 0x02U);
+    MOTOR_Init(motor_by_i(2), 0x03U);
+    MOTOR_Init(motor_by_i(3), 0x04U);
+    MOTOR_Init(motor_by_i(4), 0x05U);
+    MOTOR_Init(motor_by_i(5), 0x06U);
+    MOTOR_Init(motor_by_i(6), 0x07U);
+    // MOTOR_Init(motor_by_id(7), 0x08);
+}
+
 /** 
     生成控制报文 CAN数据帧 
  */
@@ -199,9 +232,9 @@ void MOTOR_BuildMitControlFrame(const MotorMitCommand *command, MotorCanFrame *f
  * @brief 构造寄存器读取请求。
  * @details D0/D1 为电机 ID（小端），D2 为 0x33，D3 为 RID，D4~D7 清零。
  */
-bool MOTOR_BuildRegisterReadFrame(uint16_t motor_id, uint8_t rid, MotorCanFrame *frame, uint16_t identifier) {
-    if (frame == NULL || motor_id > 0x7FFU || !MOTOR_IsRegisterRidValid(rid)) return false;
-    frame->identifier = identifier;
+bool MOTOR_BuildRegisterReadFrame(uint32_t motor_id, uint8_t rid, MotorCanFrame *frame) {
+    if (frame == NULL || !MOTOR_IsRegisterRidValid(rid)) return false;
+    frame->identifier = MOTOR_REGISTER_SEND_FRAME_ID;
     frame->dlc = MOTOR_CAN_DATA_LENGTH;
     frame->data[0] = (uint8_t)(motor_id & 0xFFU);
     frame->data[1] = (uint8_t)((motor_id >> 8U) & 0xFFU);

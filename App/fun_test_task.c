@@ -38,7 +38,7 @@ uint8_t tx_data[8] = {0,1,2,3,4,5,6,7};
 void FunTest_Entry(void const * argument)
 {
     /* USER CODE BEGIN FunTest_Entry */
-    can_bsp_init();
+    fdcan_bsp_init();
     HAL_UART_Receive_IT(&huart1, u1Rx, U1_RX_LEN);
 //    HAL_UART_Receive_IT(&huart5, u5Rx, U5_RX_LEN);
     HAL_UART_Receive_IT(&huart7, u7Rx, U7_RX_LEN);
@@ -79,11 +79,11 @@ void FunTest_Entry(void const * argument)
         HAL_UART_Transmit(&huart2, "U2_RS485 Test!\n", sizeof("U2_RS485 Test!\n")-1, 0xFFFF);
         HAL_UART_Transmit(&huart3, "U3_RS485 Test!\n", sizeof("U3_RS485 Test!\n")-1, 0xFFFF);
         
-        fdcanx_send_data(&hfdcan1, 0x520, tx_data, 8);
+        // fdcanx_send_data(&hfdcan1, tx_data, 8);
         osDelay(1);
-        fdcanx_send_data(&hfdcan2, 0x520, tx_data, 8);
+        // fdcanx_send_data(&hfdcan2, tx_data, 8);
         osDelay(1);
-        fdcanx_send_data(&hfdcan3, 0x520, tx_data, 8);
+        // fdcanx_send_data(&hfdcan3, tx_data, 8);
         osDelay(998);
     }
     /* USER CODE END FunTest_Entry */

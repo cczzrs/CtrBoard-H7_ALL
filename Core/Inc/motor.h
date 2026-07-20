@@ -85,6 +85,7 @@ typedef uint32_t uint32;
 /* USER CODE BEGIN Private defines */
 /* 目前电机协议统一使用经典 CAN 8 字节数据帧。 */
 #define MOTOR_CAN_DATA_LENGTH          8U
+#define MOTOR_COUNT                    7U
 /* 电机寄存器读取命令码，位于数据帧 D2。 */
 #define MOTOR_REGISTER_READ_COMMAND    0x33U
 /* 寄存器读写协议使用的固定 发送的标准帧 ID； 0x7FFU */
@@ -291,7 +292,7 @@ typedef struct motorOBJ
     volatile uint8_t last_tx_valid;
     volatile uint32_t telemetry_sequence;
     
-
+    
 }motorOBJ;
 
 typedef struct {
@@ -317,9 +318,15 @@ typedef struct {
 
 
 /**
-    电机初始化参数 匹配 电机ID ESC_ID 
+    电机初始化参数 匹配 电机ID ESC_ID
 */
 void MOTOR_Init(motorOBJ *m, uint32 ESC_ID);
+/* 初始化全部 1~7 号电机对象。 */
+void MOTOR_InitAll(void);
+/* 按实际 ESC_ID 查找电机对象；未找到时返回 NULL。 */
+motorOBJ *motor_by_id(uint32_t id);
+/* 按 0~6 的数组下标访问电机对象；越界时返回 NULL。 */
+motorOBJ *motor_by_i(uint8_t i);
 
 /** 
     生成控制报文 CAN数据帧 
@@ -343,7 +350,7 @@ bool MOTOR_ParseMitFeedback(const MotorCanFrame *frame, MotorMitFeedback *feedba
 /* 根据完整 CAN 帧内容判断寄存器响应、MIT 反馈或未知帧。 */
 MotorCanMessageType MOTOR_ClassifyCanFrame(const MotorCanFrame *frame);
 /* 构造指定电机、指定 RID 的寄存器读取请求。 */
-bool MOTOR_BuildRegisterReadFrame(uint16_t motor_id, uint8_t rid, MotorCanFrame *frame, uint16_t identifier);
+bool MOTOR_BuildRegisterReadFrame(uint32_t motor_id, uint8_t rid, MotorCanFrame *frame);
 /* 解析寄存器响应，并保留 D4~D7 的原始 32 位值。 */
 bool MOTOR_ParseRegisterFrame(const MotorCanFrame *frame, MotorRegisterFrame *register_frame);
 /* 按 RID 将寄存器响应写入对应电机缓存。 */

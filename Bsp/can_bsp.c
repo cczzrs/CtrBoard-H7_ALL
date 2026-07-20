@@ -2,25 +2,17 @@
 #include "motor.h"
 #include "lcd_action.h"
 
-extern motorOBJ motorOBJ_1;
-extern motorOBJ motorOBJ_2;
-extern motorOBJ motorOBJ_3;
-extern motorOBJ motorOBJ_4;
-extern motorOBJ motorOBJ_5;
-extern motorOBJ motorOBJ_6;
-extern motorOBJ motorOBJ_7;
-
 /* CAN 接收总计数只在本文件定义一次，其他模块通过 can_bsp.h 引用。 */
 volatile uint32_t can_rx_count = 0U;
 /**
 ************************************************************************
-* @brief:      	can_bsp_init(void)
+* @brief:      	fdcan_bsp_init(void)
 * @param:       void
 * @retval:     	void
 * @details:    	CAN 使能
 ************************************************************************
 **/
-void can_bsp_init(void)
+void fdcan_bsp_init(void)
 {
 	can_filter_init();
 	HAL_FDCAN_Start(&hfdcan1);                               //开启FDCAN
@@ -73,7 +65,7 @@ void can_filter_init(void)
  */
 /**
 ************************************************************************
-* @brief:      	fdcanx_send_data(FDCAN_HandleTypeDef *hfdcan, uint16_t id, uint8_t *data, uint32_t len)
+* @brief:      	fdcanx_send_data(FDCAN_HandleTypeDef *hfdcan, uint32_t zhen_id, uint8_t *data, uint32_t len)
 * @param:       hfdcan：FDCAN句柄
 * @param:       id：CAN设备ID
 * @param:       data：发送的数据
@@ -82,27 +74,26 @@ void can_filter_init(void)
 * @details:    	发送数据
 ************************************************************************
 **/
-uint8_t fdcanx_send_data(FDCAN_HandleTypeDef *hfdcan, uint16_t zhenId, uint8_t *data, uint32_t len)
+uint8_t fdcanx_send_data(FDCAN_HandleTypeDef *hfdcan, uint32_t zhen_id, uint8_t *data, uint32_t len)
 {	
 	FDCAN_TxHeaderTypeDef TxHeader;
 
 	/**
 		TxHeader.Identifier = id;                  // CAN 帧 ID
-		TxHeader.IdType = FDCAN_STANDARD_ID;        // 11 位标准帧 ID
+		TxHeader.IdType = FDCAN_STANDARD_ID;        // 11 位标准 帧 ID
 		TxHeader.TxFrameType = FDCAN_DATA_FRAME;    // 数据帧
 		TxHeader.DataLength = len << 16;            // DLC
 		TxHeader.FDFormat = FDCAN_CLASSIC_CAN;      // 经典 CAN
 		TxHeader.BitRateSwitch = FDCAN_BRS_OFF;     // 不使用波特率切换
 		*/
-  TxHeader.Identifier = zhenId;
-  TxHeader.IdType = FDCAN_STANDARD_ID;																// 标准ID 
-  TxHeader.TxFrameType = FDCAN_DATA_FRAME;														// 数据帧 
-  TxHeader.DataLength = len << 16;																		// 发送数据长度 
-  TxHeader.ErrorStateIndicator = FDCAN_ESI_ACTIVE;										// 设置错误状态指示 								
-  TxHeader.BitRateSwitch = FDCAN_BRS_ON; // FD加速格式 
-  //   TxHeader.FDFormat = FDCAN_CLASSIC_CAN;															// 普通CAN格式 
-  TxHeader.FDFormat = FDCAN_FD_CAN; // FD_CAN 
-  TxHeader.TxEventFifoControl = FDCAN_NO_TX_EVENTS;										// 用于发送事件FIFO控制, 不存储 
+  TxHeader.Identifier = zhen_id;						// 发送的标准 帧 ID； 读取寄存器：0x7FFU ，发送控制：motorID
+  TxHeader.IdType = FDCAN_STANDARD_ID;					// 标准ID 类型
+  TxHeader.TxFrameType = FDCAN_DATA_FRAME;				// 数据帧 类型
+  TxHeader.DataLength = len << 16;						// 发送数据长度 
+  TxHeader.ErrorStateIndicator = FDCAN_ESI_ACTIVE;		// 设置错误状态指示 								
+  TxHeader.BitRateSwitch = FDCAN_BRS_ON; 				// FD加速格式 													// 普通CAN格式 
+  TxHeader.FDFormat = FDCAN_FD_CAN; 					// FD_CAN 模式
+  TxHeader.TxEventFifoControl = FDCAN_NO_TX_EVENTS;		// 用于发送事件FIFO控制, 不存储 
   TxHeader.MessageMarker = 0x00; 			// 用于复制到TX EVENT FIFO的消息Maker来识别消息状态，范围0到0xFF                
     
 	if(HAL_FDCAN_AddMessageToTxFifoQ(hfdcan, &TxHeader, data)!=HAL_OK) 
@@ -171,17 +162,19 @@ void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef *hfdcan, uint32_t RxFifo0ITs)
  * @brief 根据电机 ID 和物理总线查找电机对象。
  * @details FDCAN1 只接受电机 1~4，FDCAN2 只接受电机 5~7，避免跨总线误更新。
  */
-static motorOBJ *motor_from_id(uint8_t id, FDCAN_HandleTypeDef *hfdcan)
+static motorOBJ *motor_from_id(uint32_t id, FDCAN_HandleTypeDef *hfdcan)
 {
+	motorOBJ *motor = motor_by_id(id);
+	if (motor == NULL) return NULL;
+
 	if (hfdcan == &hfdcan1) {
-		if (id == 1U) return &motorOBJ_1;
-		if (id == 2U) return &motorOBJ_2;
-		if (id == 3U) return &motorOBJ_3;
-		if (id == 4U) return &motorOBJ_4;
+		for (uint8_t i = 0U; i < 4U; ++i) {
+			if (motor == motor_by_i(i)) return motor;
+		}
 	} else if (hfdcan == &hfdcan2) {
-		if (id == 5U) return &motorOBJ_5;
-		if (id == 6U) return &motorOBJ_6;
-		if (id == 7U) return &motorOBJ_7;
+		for (uint8_t i = 4U; i < MOTOR_COUNT; ++i) {
+			if (motor == motor_by_i(i)) return motor;
+		}
 	}
 	return NULL;
 }
@@ -200,7 +193,7 @@ static void dispatch_motor_frame(FDCAN_HandleTypeDef *hfdcan, const MotorCanFram
 	if (MOTOR_ParseRegisterFrame(frame, &register_frame)) {
 		/* 寄存器响应只更新寄存器缓存，不更新时间敏感的 MIT 在线状态。 */
 		// HAL_GPIO_WritePin(GPIOC, GPIO_PIN_15, GPIO_PIN_SET); // 板载红灯亮起
-		motorOBJ *motor = motor_from_id((uint8_t)register_frame.motor_id, hfdcan);
+		motorOBJ *motor = motor_from_id((uint32_t)register_frame.motor_id, hfdcan);
 		if (motor != NULL && MOTOR_ApplyRegisterFrame(motor, &register_frame, HAL_GetTick())) {
 			/* 每台电机只累计真正属于自己的有效寄存器响应。 */
 			motor->count += 0.1f;
@@ -209,7 +202,7 @@ static void dispatch_motor_frame(FDCAN_HandleTypeDef *hfdcan, const MotorCanFram
 
 	} else if (MOTOR_ParseMitFeedback(frame, &feedback)) {
 		/* MIT 反馈更新实时状态，并记录原始帧及接收时间。 */
-		motorOBJ *motor = motor_from_id(feedback.id, hfdcan);
+		motorOBJ *motor = motor_from_id((uint32_t)feedback.id, hfdcan);
 		if (motor != NULL) {
 			MOTOR_FeedbackParse(motor, feedback);
 			MOTOR_RecordRx(motor, frame->data, HAL_GetTick());

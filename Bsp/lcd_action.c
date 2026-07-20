@@ -16,18 +16,10 @@
  * 4. 字体只使用 16、24、32 三种大小。
  */
 
-extern motorOBJ motorOBJ_1;
-extern motorOBJ motorOBJ_2;
-extern motorOBJ motorOBJ_3;
-extern motorOBJ motorOBJ_4;
-extern motorOBJ motorOBJ_5;
-extern motorOBJ motorOBJ_6;
-extern motorOBJ motorOBJ_7;
 extern float vbus;
 extern volatile uint16_t adc_val[2];
 /* ------------------------------ 界面配置 ------------------------------ */
 
-#define MOTOR_COUNT                 7U
 #define PRIMARY_PAGE_COUNT          5U
 #define OVERVIEW_ITEM_COUNT         12U
 #define DATA_LOG_CAPACITY           8U
@@ -132,7 +124,7 @@ typedef struct {
     uint8_t scroll;              /* 当前列表第一条可见项目。 */
     uint8_t parent_cursor;       /* 返回一级页面时恢复的光标。 */
     uint8_t parent_scroll;       /* 返回一级页面时恢复的滚动位置。 */
-    uint8_t selected_motor;      /* 当前详情页对应的电机编号。 */
+    uint8_t selected_motor;      /* 当前电机的 1~MOTOR_COUNT 逻辑槽位，不是 ESC_ID。 */
     uint8_t selected_record;     /* 当前查看的数据记录物理索引。 */
     uint8_t editing;             /* 非零表示正在编辑数值。 */
     float edit_value;            /* 编辑过程中尚未提交的临时值。 */
@@ -179,20 +171,6 @@ static uint8_t measured_power_valid[MOTOR_COUNT];
 static uint8_t motor_safe[MOTOR_COUNT];
 
 /* ------------------------------ 电机辅助 ------------------------------ */
-
-/* 根据 1~7 的电机编号返回对应的全局电机对象。 */
-static motorOBJ *motor_by_id(uint8_t id)
-{
-    switch (id) {
-        case 1U: return &motorOBJ_1;
-        case 2U: return &motorOBJ_2;
-        case 3U: return &motorOBJ_3;
-        case 4U: return &motorOBJ_4;
-        case 5U: return &motorOBJ_5;
-        case 6U: return &motorOBJ_6;
-        default: return &motorOBJ_7;
-    }
-}
 
 /* 计算浮点数绝对值，避免为简单运算引入数学库依赖。 */
 static float abs_float(float value)
@@ -256,8 +234,14 @@ static uint16_t motor_lamp_color(const motorSnapshot *snapshot, uint32_t now)
 /* 根据当前反馈状态提交单台电机的反向使能/失能请求。 */
 static void send_motor_switch(uint8_t id)
 {
+    motorOBJ *motor;
     motorSnapshot snapshot;
-    MOTOR_GetSnapshot(motor_by_id(id), &snapshot);
+
+    if (id < 1U || id > MOTOR_COUNT) return;
+    motor = motor_by_i(id - 1U);
+    if (motor == NULL) return;
+
+    MOTOR_GetSnapshot(motor, &snapshot);
     FdcanTask_RequestMotorState(id, snapshot.state == 1U ? 0U : 1U);
 }
 
@@ -503,16 +487,16 @@ static void draw_overview(uint32_t now, uint8_t full)
              (unsigned long)command_log.total_count);
     draw_card(2, 98, 277, 124, line, log_color(&command_log), ui.cursor == 4U);
 
-    for (uint8_t id = 1U; id <= MOTOR_COUNT; ++id) {
+    for (uint8_t i = 0U; i < MOTOR_COUNT; ++i) {
         motorSnapshot snapshot;
-        uint8_t slot = id - 1U;
+        uint8_t slot = i;
         uint16_t x1 = 2U + (slot % 4U) * 69U;
         uint16_t x2 = x1 + 66U;
         uint16_t y1 = slot < 4U ? 128U : 163U;
         uint16_t y2 = y1 + 31U;
-        MOTOR_GetSnapshot(motor_by_id(id), &snapshot);
-        snprintf(line, sizeof(line), "M%u %s", id, motor_card_state_text(&snapshot, now));
-        draw_card(x1, y1, x2, y2, line, motor_lamp_color(&snapshot, now), ui.cursor == id + 4U);
+        MOTOR_GetSnapshot(motor_by_i(i), &snapshot);
+        snprintf(line, sizeof(line), "M%u %s", (uint8_t)motor_by_i(i)->ESC_ID, motor_card_state_text(&snapshot, now));
+        draw_card(x1, y1, x2, y2, line, motor_lamp_color(&snapshot, now), ui.cursor == i + 5U);
     }
     /* 第五行保留第 4 个空格，使 M5-M7 与上方四列严格对齐。 */
     LCD_Fill(209, 163, 275, 194, UI_BG);
@@ -556,7 +540,7 @@ static void draw_motor_switch_page(uint32_t now, uint8_t full)
 
     for (uint8_t id = 1U; id <= MOTOR_COUNT; ++id) {
         motorSnapshot snapshot;
-        MOTOR_GetSnapshot(motor_by_id(id), &snapshot);
+        MOTOR_GetSnapshot(motor_by_i(id - 1U), &snapshot);
         snprintf(line, sizeof(line), "MOTOR %u   %s", id, motor_state_text(&snapshot, now));
         draw_list_row(37U + (id - 1U) * 23U, line, ui.cursor == id - 1U);
     }
@@ -758,7 +742,7 @@ static void draw_power_detail(uint32_t now, uint8_t full)
     for (uint8_t id = 1U; id <= MOTOR_COUNT; ++id) {
         motorSnapshot snapshot;
         uint16_t y = 38U + (id - 1U) * 23U;
-        MOTOR_GetSnapshot(motor_by_id(id), &snapshot);
+        MOTOR_GetSnapshot(motor_by_i(id - 1U), &snapshot);
         format_fixed(motor_power_w(id, &snapshot, now), 2U, value, sizeof(value));
         snprintf(line, sizeof(line), "MOTOR %u     %s W", id, value);
         LCD_Fill(12, y - 1U, LCD_W - 12U, y + 18U, UI_BG);
@@ -776,7 +760,7 @@ static uint8_t motor_item_editable(uint8_t item)
 /* 将电机详情页指定项目格式化为一行显示文本。 */
 static void format_motor_item(uint8_t item, uint32_t now, char *line, uint16_t line_size)
 {
-    motorOBJ *motor = motor_by_id(ui.selected_motor);
+    motorOBJ *motor = motor_by_i(ui.selected_motor - 1U);
     motorSnapshot snapshot;
     char value_a[16];
     char value_b[16];
@@ -899,8 +883,8 @@ static void draw_motor_registers(uint8_t full)
     char title[24];
     char line[40];
     // motorSnapshot snapshot;
-    // MOTOR_GetSnapshot(motor_by_id(ui.selected_motor), &snapshot);
-    motorOBJ *motorOBJ_i = motor_by_id(ui.selected_motor);
+    // MOTOR_GetSnapshot(motor_by_i(ui.selected_motor - 1U), &snapshot);
+    motorOBJ *motorOBJ_i = motor_by_i(ui.selected_motor - 1U);
     if (full) {
         LCD_Fill(0, 31, LCD_W, 217, UI_BG);
         snprintf(title, sizeof(title), "MOTOR %u REGISTERS", ui.selected_motor);
@@ -971,8 +955,8 @@ static void draw_current_page(uint32_t now)
 /* 将所有电机的 MIT 目标参数恢复为零。 */
 static void reset_all_targets(void)
 {
-    for (uint8_t id = 1U; id <= MOTOR_COUNT; ++id) {
-        MOTOR_ResetTargets(motor_by_id(id));
+    for (uint8_t i = 0U; i < MOTOR_COUNT; ++i) {
+        MOTOR_ResetTargets(motor_by_i(i));
     }
 }
 
@@ -1023,7 +1007,7 @@ static void edit_motor_value(int8_t direction)
 /* 将当前电机参数复制到临时值并进入编辑模式。 */
 static void begin_motor_edit(void)
 {
-    motorOBJ *motor = motor_by_id(ui.selected_motor);
+    motorOBJ *motor = motor_by_i(ui.selected_motor - 1U);
     if (ui.cursor == 4U) ui.edit_value = motor->POS;
     else if (ui.cursor == 5U) ui.edit_value = motor->SPED;
     else if (ui.cursor == 6U) ui.edit_value = motor->KP;
@@ -1036,7 +1020,7 @@ static void begin_motor_edit(void)
 /* 将临时编辑值写回对应 MIT 目标或安全标志。 */
 static void commit_motor_edit(void)
 {
-    motorOBJ *motor = motor_by_id(ui.selected_motor);
+    motorOBJ *motor = motor_by_i(ui.selected_motor - 1U);
     if (ui.cursor == 4U) motor->POS = ui.edit_value;
     else if (ui.cursor == 5U) motor->SPED = ui.edit_value;
     else if (ui.cursor == 6U) motor->KP = ui.edit_value;
@@ -1145,7 +1129,7 @@ static void handle_detail_page(InputEvent event)
 {
     if (ui.confirm_action == CONFIRM_RESET_MOTOR) {
         if (event == INPUT_CLICK) {
-            MOTOR_ResetTargets(motor_by_id(ui.selected_motor));
+            MOTOR_ResetTargets(motor_by_i(ui.selected_motor - 1U));
             ui.confirm_action = CONFIRM_NONE;
             request_full_redraw();
         } else if (event == INPUT_LONG_PRESS) {
@@ -1221,7 +1205,7 @@ static void handle_detail_page(InputEvent event)
                 /* 新一轮读取先清有效位，再由 FDCAN 任务异步发送七个请求。 */
                 ui.motor_detail_cursor = ui.cursor;
                 ui.motor_detail_scroll = ui.scroll;
-                MOTOR_ClearRegisterData(motor_by_id(ui.selected_motor));
+                MOTOR_ClearRegisterData(motor_by_i(ui.selected_motor - 1U));
                 FdcanTask_RequestMotorRegisters(ui.selected_motor);
                 ui.detail_page = DETAIL_MOTOR_REGISTERS;
                 ui.cursor = 0U;
