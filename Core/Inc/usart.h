@@ -33,6 +33,7 @@ extern "C" {
 /* USER CODE END Includes */
 
 extern UART_HandleTypeDef huart7;
+extern DMA_HandleTypeDef hdma_uart7_rx;
 
 extern UART_HandleTypeDef huart1;
 

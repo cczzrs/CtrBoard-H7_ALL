@@ -7,9 +7,6 @@
 
  */
 
-static XINTIAO_ XINTIAO_Record = {status: 0}; // 心跳记录
-
-
 void redisTask_Entry(void const * argument) {
-    
+    (void)argument;
 }

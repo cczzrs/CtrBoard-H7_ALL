@@ -66,6 +66,9 @@ osStaticThreadDef_t ImuTaskControlBlock;
 osThreadId FdcanTaskHandle;
 uint32_t FdcanTaskBuffer[ 256 ];
 osStaticThreadDef_t FdcanTaskControlBlock;
+osThreadId XintiaoTaskHandle;
+uint32_t XintiaoTaskBuffer[ 512 ];
+osStaticThreadDef_t XintiaoTaskControlBlock;
 osThreadId ZuihouTaskHandle;
 uint32_t ZuihouTaskBuffer[ 256 ];
 osStaticThreadDef_t ZuihouTaskControlBlock;
@@ -77,6 +80,7 @@ void LcdTask_Entry(void const * argument);
 void ImuTask_Entry(void const * argument);
 // void FunTest_Entry(void const * argument);
 void FdcanTask_Entry(void const * argument);
+void XintiaoTask_Entry(void const * argument);
 void ZuihouTask_Entry(void const * argument);
 
 extern void MX_USB_DEVICE_Init(void);
@@ -167,6 +171,10 @@ void MX_FREERTOS_Init(void) {
   /* definition and creation of FdcanTask */
   osThreadStaticDef(FdcanTask, FdcanTask_Entry, osPriorityHigh, 0, 256, FdcanTaskBuffer, &FdcanTaskControlBlock);
   FdcanTaskHandle = osThreadCreate(osThread(FdcanTask), NULL);
+
+  /* UART7 XIAO TOKEN/租约接收与安全停止任务。 */
+  osThreadStaticDef(XintiaoTask, XintiaoTask_Entry, osPriorityHigh, 0, 512, XintiaoTaskBuffer, &XintiaoTaskControlBlock);
+  XintiaoTaskHandle = osThreadCreate(osThread(XintiaoTask), NULL);
   
   /* definition and creation of ZuihouTask */
   osThreadStaticDef(ZuihouTask, ZuihouTask_Entry, osPriorityIdle, 0, 256, ZuihouTaskBuffer, &ZuihouTaskControlBlock);
@@ -287,6 +295,23 @@ __weak void FdcanTask_Entry(void const * argument)
     osDelay(1);
   }
   /* USER CODE END FdcanTask_Entry */
+}
+
+/* USER CODE BEGIN Header_XintiaoTask_Entry */
+/**
+* @brief Function implementing the XintiaoTask thread.
+* @param argument: Not used
+* @retval None
+*/
+/* USER CODE END Header_XintiaoTask_Entry */
+__weak void XintiaoTask_Entry(void const * argument)
+{
+  /* USER CODE BEGIN XintiaoTask_Entry */
+  for(;;)
+  {
+    osDelay(1);
+  }
+  /* USER CODE END XintiaoTask_Entry */
 }
 
 /* USER CODE BEGIN Header_ZuihouTask_Entry */

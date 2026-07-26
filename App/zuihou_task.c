@@ -25,9 +25,11 @@ void ZuihouTask_Entry(void const * argument)
      * 先建立明确的初始状态：WS2812 熄灭、PC15 控制的 5V 输出关闭。
      * Mcu.Pin4=PC15-OSC32_OUT 在 MX_GPIO_Init() 中已经配置为推挽输出，无需重复初始化。
      */
-    WS2812_Ctrl(0U, 0U, 0U);
-    HAL_GPIO_WritePin(POWER_5V_GPIO_Port, POWER_5V_Pin, GPIO_PIN_RESET);
-
+    WS2812_Ctrl(1U, 1U, 1U);
+    osDelay(HEARTBEAT_HALF_PERIOD_MS);
+    osDelay(HEARTBEAT_HALF_PERIOD_MS);
+    HAL_GPIO_WritePin(POWER_5V_GPIO_Port, POWER_5V_Pin, GPIO_PIN_SET);  // 板载 5V输出，红灯亮起
+    // HAL_GPIO_WritePin(GPIOC, GPIO_PIN_15, GPIO_PIN_SET); // 板载 5V输出，红灯亮起
     /* 无限循环闪烁，用于证明 RTOS 调度、WS2812 和 PC15 5V 输出均在运行。 */
     for(;;)
     {

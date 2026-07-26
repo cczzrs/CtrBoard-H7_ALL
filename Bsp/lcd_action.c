@@ -213,7 +213,14 @@ static const char *motor_state_text(const motorSnapshot *snapshot, uint32_t now)
     return "FAULT";
 }
 
-/* 将电机状态转换为总览卡片使用的短文本。 */
+/* 将电机状态转换为总览卡片使用的短文本。 
+    状态类型为：
+        0——失能；1——使能；2——电机侧未识别；
+        3——输出轴未识别；5——读取编码器错误；
+        7——读取编码器错误；8——超压；9——欠压；
+        A——过电流；B——MOS过温；E——过载；
+        C——电机线圈过温；D——通讯丢失；
+ */
 static const char *motor_card_state_text(const motorSnapshot *snapshot, uint32_t now)
 {
     if (!motor_online(snapshot, now)) return "LOS";

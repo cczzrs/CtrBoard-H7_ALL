@@ -1,6 +1,5 @@
 #include "can_bsp.h"
 #include "motor.h"
-#include "lcd_action.h"
 
 /* CAN 接收总计数只在本文件定义一次，其他模块通过 can_bsp.h 引用。 */
 volatile uint32_t can_rx_count = 0U;
@@ -44,7 +43,6 @@ void can_filter_init(void)
 	   HAL_FDCAN_ConfigFilter(&hfdcan2,&fdcan_filter)!=HAL_OK ||
 	   HAL_FDCAN_ConfigFilter(&hfdcan3,&fdcan_filter)!=HAL_OK)
 	{
-		LCD_Action_RecordHeartbeat(1U);
 		Error_Handler();
 	}
 	HAL_FDCAN_ConfigFifoWatermark(&hfdcan1, FDCAN_CFG_RX_FIFO0, 1);
@@ -96,10 +94,10 @@ uint8_t fdcanx_send_data(FDCAN_HandleTypeDef *hfdcan, uint32_t zhen_id, uint8_t 
   TxHeader.TxEventFifoControl = FDCAN_NO_TX_EVENTS;		// 用于发送事件FIFO控制, 不存储 
   TxHeader.MessageMarker = 0x00; 			// 用于复制到TX EVENT FIFO的消息Maker来识别消息状态，范围0到0xFF                
     
-	if(HAL_FDCAN_AddMessageToTxFifoQ(hfdcan, &TxHeader, data)!=HAL_OK) 
-		return 1;//发送
-
-	return 0;	
+	// if(HAL_FDCAN_AddMessageToTxFifoQ(hfdcan, &TxHeader, data)!=HAL_OK) 
+	// 	return 1;//发送
+	// return 0;	
+	return (uint8_t)HAL_FDCAN_AddMessageToTxFifoQ(hfdcan, &TxHeader, data);
 }
 /**
 ************************************************************************
@@ -133,7 +131,6 @@ uint8_t fdcanx_receive(FDCAN_HandleTypeDef *hfdcan, MotorCanFrame *frame)
 void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef *hfdcan, uint32_t RxFifo0ITs)
 {
 	// HAL_GPIO_WritePin(GPIOC, GPIO_PIN_15, GPIO_PIN_SET); // 板载红灯亮起
-	LCD_Action_RecordHeartbeat(1U);
   if((RxFifo0ITs & FDCAN_IT_RX_FIFO0_NEW_MESSAGE) != RESET)
   {
 		if(hfdcan == &hfdcan1)

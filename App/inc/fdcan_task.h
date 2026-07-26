@@ -17,6 +17,8 @@ typedef struct {
 void FdcanTask_RequestMotorState(uint8_t motor_id, uint8_t enable);
 /* 请求同时使能或失能全部七台电机。 */
 void FdcanTask_RequestAllMotorState(uint8_t enable);
+/* 清除待执行使能请求并请求全部七台电机失能；不受租约门控。 */
+void FdcanTask_RequestSafetyStop(void);
 /* motor_id 是 1~MOTOR_COUNT 的逻辑槽位；请求读取该电机的七个寄存器。 */
 void FdcanTask_RequestMotorRegisters(uint8_t motor_id);
 

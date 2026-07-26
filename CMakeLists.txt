@@ -56,7 +56,8 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Bsp/w25q64.c
     ${CMAKE_CURRENT_SOURCE_DIR}/App/key_task.c
     ${CMAKE_CURRENT_SOURCE_DIR}/App/fdcan_task.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/App/redis_task.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/App/xintiao_protocol.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/App/xintiao_task.c
     ${CMAKE_CURRENT_SOURCE_DIR}/App/zuihou_task.c
     ${CMAKE_CURRENT_SOURCE_DIR}/App/imu_task.c
     ${CMAKE_CURRENT_SOURCE_DIR}/App/lcd_task.c

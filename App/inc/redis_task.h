@@ -1,8 +1,6 @@
 #ifndef __REDIS_TASK_H__
 #define __REDIS_TASK_H__
 
-#include <stdint.h>
-#include <string.h>
 /**
 
     缓存 - 多个任务之间共享的缓存数据
@@ -27,14 +25,8 @@ typedef struct {
 } DataRecord;
 */
 
-typedef struct {
-    uint32_t ID;
-    uint32_t UID;
-    uint32_t LAB;
-    uint32_t KEY;
-    uint8_t status;
-} XINTIAO_;
-static XINTIAO_ XINTIAO_Record; // 心跳记录
+/* XINTIAO会话状态由xintiao_task唯一持有，此模块不再保存心跳副本。 */
+void redisTask_Entry(void const *argument);
 
 
 #endif

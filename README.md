@@ -41,3 +41,52 @@
 
 	完全不参考当前LCD显示代码，重构更简洁的逻辑代码，包含中文注释说明
 
+## XINTIAO UART租约接口
+
+XIAO ESP32S3通过UART7向H723同步浏览器会话TOKEN和心跳租约。UART参数为
+`115200, 8N1, 无流控, 3.3V TTL`。
+
+| XIAO ESP32S3 | STM32H723 | 说明 |
+|---|---|---|
+| D6 / GPIO43 / TX | PE7 / UART7_RX | XIAO发送协议帧 |
+| D7 / GPIO44 / RX | PE8 / UART7_TX | STM32回复ACK |
+| GND | GND | 必须共地 |
+
+帧格式为：
+
+```text
+58 54 | version:u8 | type:u8 | sequence:u32-le | payload_len:u16-le |
+payload | crc16:u16-le
+```
+
+CRC覆盖`version`至payload末尾，采用CRC-16/CCITT-FALSE：
+`poly=0x1021, init=0xFFFF, refin=false, refout=false, xorout=0`。
+
+| type | 名称 | payload |
+|---:|---|---|
+| `0x01` | TOKEN | 43字节Base64URL TOKEN |
+| `0x02` | LEASE_RENEW | `u64 session_id + u32 lease_ms` |
+| `0x03` | SESSION_CLOSE | `u64 session_id` |
+| `0x04` | LEASE_EXPIRED | `u64 session_id` |
+| `0x05` | REMOTE_STOP | `u64 session_id` |
+| `0x81` | ACK | 1字节状态 |
+
+ACK状态为：`0x00`成功、`0x01`类型/布局错误、`0x02`序号错误、
+`0x03`TOKEN错误、`0x04`状态或session错误。ACK复制接收帧sequence；重复帧只
+重复ACK，不重复执行。
+
+TOKEN与session只保存在RAM。租约允许范围为1000至5000ms，当前XIAO使用
+3500ms；最后一次有效租约超时、UART错误、缓冲区溢出、会话关闭或远程停止
+都会清除授权并请求七台电机失能。有效租约不会自动使能电机，也不会产生动作。
+
+协议层原生测试：
+
+```bash
+cc -std=c11 -Wall -Wextra -Werror -IApp/inc \
+  App/xintiao_protocol.c tests/xintiao_protocol_test.c \
+  -o /tmp/xintiao_protocol_test
+/tmp/xintiao_protocol_test
+```
+
+先在不连接电机的台架验证TOKEN、ACK、重复帧和3.5秒租约，再进行带物理急停的
+低速测试。软件ACK只表示请求已被STM32接收并锁存，不表示机械臂已经物理停止。

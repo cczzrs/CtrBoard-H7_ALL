@@ -259,6 +259,37 @@ bool MOTOR_ParseRegisterFrame(const MotorCanFrame *frame, MotorRegisterFrame *re
     return true;
 }
 
+/** 
+    反馈报文     MST_ID 
+    11 98 D3 7F F7 FF 22 21 // 反馈数据
+
+    D0[7:4]     ERR 
+    D0[3:0]     ID 
+    D1          POS[15:8] 
+    D2          POS[7:0] 
+    D3          VEL[11:4]
+    D4[7:4]     VEL[3:0] 
+    D4[3:0]     T[11:8] 
+    D5          T[7:0] 
+    D6          T_MOS 
+    D7          T_Rotor
+
+    ID 表示控制器的ID，取CAN_ID的低8位
+    ERR表示状态，对应状态类型为：
+                            0——失能；1——使能；2——电机侧未识别；
+                            3——输出轴未识别；5——读取编码器错误；
+                            7——读取编码器错误；8——超压；9——欠压；
+                            A——过电流；B——MOS过温；E——过载；
+                            C——电机线圈过温；D——通讯丢失；
+    POS 表示电机的位置信息，单位rad
+    VEL表示电机的速度信息，单位rad/s
+    T 表示电机的扭矩信息，单位N-m
+    T_MOS表示驱动上MOS的平均温度，单位℃
+    T_Rotor 表示电机内部线圈的平均温度，单位℃
+    位置、速度和扭矩采用线性映射的关系将浮点型数据转换成有符号的定点数据，
+    其中位置采用16位数据，速度和扭矩均使用12位。
+    
+  */
 /**
  * @brief 将 MIT 定点反馈解析为带单位的状态数据。
  * @return 帧长度和电机 ID 均合法时返回 true。
